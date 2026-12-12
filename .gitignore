@@ -1,0 +1,6 @@
+# research, data and output stay out of git (container rules of F:\_GitHub_)
+_CLAUDE_/
+local_paths.json
+.venv*/
+__pycache__/
+*.pyc
