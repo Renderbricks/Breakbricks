@@ -40,6 +40,8 @@ def test_shapes_do_not_overlap_and_loose_parts_are_fastened(galaxy):
     assert s.left == 0 and (engine.contacts([s.points_of(i) for i in range(s.n)], 0.0)[1] <= 0.021).all()
     assert (s.mass > 0).all() and (s.radius > 0).all()
     brick = galaxy.names.index("3001.json")
+    size = np.ptp(s.outer(brick), axis=0)
+    assert np.allclose(np.sort(size), [11.5, 15.9, 31.9], atol=0.05)    # the whole brick: 9.6 + stud 1.8 + logo 0.1
     assert 2.0 < s.mass[brick] < 2.4                        # a 2x4 brick weighs 2.18 to 2.3 g
     whole = model.fasten_loose(galaxy, found, engine)
     assert net.components(whole.n_parts, whole.pairs).max() == 0
@@ -56,16 +58,18 @@ def test_shapes_survive_the_file(galaxy, tmp_path):
     model.save_shapes(s, tmp_path / "s.npz")
     t = model.load_shapes(tmp_path / "s.npz")
     assert t.n == s.n and t.left == s.left
-    for name in ("points", "first", "centre", "mass", "radius", "box_min", "box_max"):
+    for name in ("points", "first", "outer_points", "outer_first", "centre", "mass", "radius", "box_min", "box_max"):
         assert (getattr(s, name) == getattr(t, name)).all()
 
 
 def test_shapes_go_into_sim_space():
     """Model space is Y up; in sim space the corners stand where the matrix puts them, the rest rotation is none"""
     corners = np.array([[0, 0, 0], [4, 0, 0], [0, 2, 0], [0, 0, 1]], float)
-    s = model.Shapes((corners - 1).astype(np.float32), np.array([0, 4]), np.ones((1, 3)), np.ones(1), np.ones(1),
-                     corners.min(0)[None], corners.max(0)[None], 0)
+    s = model.Shapes((corners - 1).astype(np.float32), np.array([0, 4]), (2 * corners - 1).astype(np.float32),
+                     np.array([0, 4]), np.ones((1, 3)), np.ones(1), np.ones(1), corners.min(0)[None],
+                     corners.max(0)[None], 0)
     to_sim = np.array([[1, 0, 0, 10], [0, 0, -1, 20], [0, 1, 0, 30], [0, 0, 0, 1]], float)
-    shapes, rest = s.placed(to_sim)
+    shapes, outer, rest = s.placed(to_sim)
     assert rest.tolist() == [[11, 19, 31, 1, 0, 0, 0]] and shapes[0][0] == "HULL"
     assert np.allclose(shapes[0][1] + rest[0, :3], corners @ to_sim[:3, :3].T + to_sim[:3, 3])
+    assert np.allclose(outer[0][1] + rest[0, :3], 2 * corners @ to_sim[:3, :3].T + to_sim[:3, 3])

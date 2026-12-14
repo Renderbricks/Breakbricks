@@ -47,8 +47,8 @@ def entries(prepared):
 
 def lowest(prepared):
     """(n,) the lowest point of every part in sim space, mm"""
-    up = prepared.shapes.points @ prepared.to_sim[2, :3]
-    least = np.minimum.reduceat(up, prepared.shapes.first[:-1])
+    up = prepared.shapes.outer_points @ prepared.to_sim[2, :3]
+    least = np.minimum.reduceat(up, prepared.shapes.outer_first[:-1])
     return least + prepared.shapes.centre @ prepared.to_sim[2, :3] + prepared.to_sim[2, 3]
 
 
@@ -107,13 +107,13 @@ def plan(context, prepared, sampled, first, last):
 def job(context, prepared, sampled, plan_, first, last):
     """simulate.Setup"""
     settings, scene = prepared.empty.breakbricks, context.scene
-    shapes, rest = prepared.shapes.placed(prepared.to_sim)
+    shapes, outer, rest = prepared.shapes.placed(prepared.to_sim)
     colliders = list(sampled.colliders)
     if settings.floor:
         pose = np.array([[rest[:, 0].mean(), rest[:, 1].mean(), lowest(prepared).min() - SLAB_MM, 1, 0, 0, 0]])
         colliders.append(simulate.Collider(("BOX", np.array([FLOOR_MM, FLOOR_MM, SLAB_MM])), pose))
     return simulate.Setup(first, last, scene.render.fps / scene.render.fps_base, settings.substeps,
-                          settings.scale_feel ** -0.5, np.array([0.0, 0.0, -9810.0]), settings.friction, rest, shapes,
+                          settings.scale_feel ** -0.5, np.array([0.0, 0.0, -9810.0]), settings.friction, rest, shapes, outer,
                           prepared.shapes.mass, colliders, sampled.driven)
 
 
@@ -129,4 +129,4 @@ def rest_check(setup, plan_, last):
     driven = {part: np.repeat(path[-1:], frames, 0) for part, path in setup.driven.items()}
     end = chunks.Plan(np.array([1]), plan_.labels[-1:], plan_.dynamic[-1:])
     return simulate.Setup(1, frames, setup.fps, setup.substeps, 1.0, setup.gravity, setup.friction,
-                          np.asarray(last, float), setup.shapes, setup.mass, colliders, driven), end
+                          np.asarray(last, float), setup.shapes, setup.outer, setup.mass, colliders, driven), end

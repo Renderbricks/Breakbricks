@@ -77,27 +77,21 @@ def _ease(a, b, steps):
 def _hold(track, raw, first, last, radius):
     """Between the poses first and last a part is calm: settle quickly onto one pose and stay there"""
     end = raw[last]
-    if first == 0 and last == len(raw) - 1:         # never really moves: settle where it first stirs
-        stir = np.flatnonzero((raw[1:] != raw[:-1]).any(1))
-        first = int(stir[0]) if len(stir) else 0
+    if first == 0:              # standing since the start: nothing may happen before the simulation moves it
+        stir = np.flatnonzero((raw[1:last + 1] != raw[:last]).any(1))
+        first = int(stir[0]) if len(stir) else last
         track[:first + 1] = raw[0]
-        steps = min(max(1, int(np.ceil(1.5 * _distance(raw[0], end, radius) / EASE_MM))), last - first)
-        track[first + 1:first + steps + 1] = _ease(raw[0], end, steps)
-        track[first + steps:] = end
-    elif first == 0:            # standing since the start: hold the start, go over to the end just before it moves
-        steps = min(max(1, int(np.ceil(1.5 * _distance(raw[0], end, radius) / EASE_MM))), last)
-        track[:last - steps + 1] = raw[0]
-        track[last - steps + 1:last + 1] = _ease(raw[0], end, steps)
-    else:
-        steps = min(max(1, int(np.ceil(1.5 * _distance(raw[first], end, radius) / EASE_MM))), last - first)
+    steps = min(max(1, int(np.ceil(1.5 * _distance(raw[first], end, radius) / EASE_MM))), last - first)
+    if steps:
         track[first + 1:first + steps + 1] = _ease(raw[first], end, steps)
-        track[first + steps:last + 1] = end
+    track[first + steps:last + 1] = end
 
 
 def _hurry(track, raw, v, first, last, radius, s):
     """The slide before the final rest (first..last), run through in a shorter time along the same path"""
     fast = np.flatnonzero(v[:first] >= s.slide_mm)
-    a = int(fast[-1]) + 1 if len(fast) else 0
+    stir = np.flatnonzero(v > 0)
+    a = int(fast[-1]) + 1 if len(fast) else int(stir[0]) if len(stir) else 0
     if first - a < 2:
         return
     way = np.r_[raw[a:first + 1], raw[last:last + 1]]       # the slide, then the creep of the calm as one last leg

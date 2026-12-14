@@ -4,6 +4,11 @@ import rapier3d as R
 
 from . import poses as P
 
+# parts meet parts and, if they have no outer shape of their own, obstacles; outer shapes meet obstacles only
+_PART, _OUTER, _OBSTACLE = R.Group.GROUP_1, R.Group.GROUP_2, R.Group.GROUP_3
+_ALONE = R.InteractionGroups(_PART, _PART | _OBSTACLE)
+_INNER, _OUTSIDE = R.InteractionGroups(_PART, _PART), R.InteractionGroups(_OUTER, _OBSTACLE)
+_STANDS = R.InteractionGroups(_OBSTACLE, _PART | _OUTER)
 _SCALE = 0.01               # geometry questions: mm -> engine units of 10 cm, where its tolerances are at home
 
 
@@ -71,7 +76,7 @@ class RapierEngine:
         p.contact_softness = R.SpringCoefficients(*settings.contact_softness)
         p.static_contact_softness = R.SpringCoefficients(*settings.static_contact_softness)
         p.normalized_max_corrective_velocity = settings.max_corrective_velocity
-        self._shape, self._mass, self._pose = {}, {}, np.empty((0, 7))
+        self._shape, self._outer, self._mass, self._pose = {}, {}, {}, np.empty((0, 7))
         self._bodies = {}                           # number -> (handle, parts, dynamic, local poses)
         self._owner = {}                            # part -> number
         self._next = 0
@@ -102,7 +107,7 @@ class RapierEngine:
         return R.Isometry3(R.Vec3(x, y, z), R.Rotation3(*pose[3:].tolist()))
 
     # -- engine.Engine --------------------------------------------------------------------------------------------
-    def add_part(self, part, shape, mass, pose):
+    def add_part(self, part, shape, mass, pose, outer=None):
         if part >= len(self._pose):
             self._pose = np.concatenate([self._pose, np.full((part + 1 - len(self._pose), 7), np.nan)])
         points = np.asarray(shape[1], float) if shape[0] == "HULL" else None
@@ -110,11 +115,14 @@ class RapierEngine:
             raise ValueError(f"part {part} has no usable collision shape (flat or empty)")
         self._shape[part], self._mass[part] = self._collider(shape, f"part {part}").build(), float(mass)
         self._pose[part] = pose
+        if outer is not None:
+            self._outer[part] = self._collider(outer, f"part {part}").build().shape
 
-    def add_collider(self, key, shape, pose, moving):
+    def add_collider(self, key, shape, pose, moving, as_part=False):
         kind = R.RigidBody.kinematic_position_based() if moving else R.RigidBody.fixed()
         pose = np.asarray(pose, float)
-        self._led[key] = self.world.add_body(kind.position(self._place(pose)), [self._collider(shape, f"collider {key}")])
+        made = self._collider(shape, f"collider {key}").collision_groups(_ALONE if as_part else _STANDS)
+        self._led[key] = self.world.add_body(kind.position(self._place(pose)), [made])
 
     def move_collider(self, key, pose):
         self.world.rigid_bodies[self._led[key]].set_next_kinematic_position(self._place(pose))
@@ -159,9 +167,13 @@ class RapierEngine:
             body = body.linear_damping(self.s.linear_damping).angular_damping(self.s.angular_damping).can_sleep(
                 self.s.can_sleep)
         local = P.relative(origin[None], pose)
-        colliders = [R.Collider.new(self._shape[p].shape).position(self._place(at)).mass(self._mass[p])
-                     .friction(self.friction).restitution(self.s.restitution)
-                     for p, at in zip(parts, local, strict=True)]
+        colliders = []
+        for p, at in zip(parts, local, strict=True):
+            place = self._place(at)
+            made = R.Collider.new(self._shape[p].shape).position(place).mass(self._mass[p])
+            colliders.append(self._skin(made, _INNER if p in self._outer else _ALONE))
+            if moves and p in self._outer:          # what stands still never meets an obstacle
+                colliders.append(self._skin(R.Collider.new(self._outer[p]).position(place).density(0.0), _OUTSIDE))
         handle = self.world.add_body(body, colliders)
         if moves and motion is not None:
             linear, spin, centre = motion
@@ -171,6 +183,9 @@ class RapierEngine:
             body.linvel, body.angvel = tuple(P.inherit(linear, spin, centre, own[None])[0]), tuple(spin)
         self._bodies[self._next] = handle, parts, moves, local
         self._next += 1
+
+    def _skin(self, collider, groups):
+        return collider.friction(self.friction).restitution(self.s.restitution).collision_groups(groups)
 
     def _motion(self, handle):
         body = self.world.rigid_bodies[handle]

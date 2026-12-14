@@ -147,3 +147,17 @@ def test_a_chunk_that_only_settles_does_so_when_it_is_released():
     p = track(np.r_[np.zeros(40), np.linspace(0, 0.8, 60)])
     v = path(fixed(p))
     assert (v[:38] == 0).all() and (v[46:] == 0).all() and (fixed(p)[-1] == p[-1]).all()
+
+
+def test_nothing_moves_before_the_simulation_moves_it():
+    """The first millimetres of a slow start may count as calm, but they must not be played earlier"""
+    p = track(np.r_[np.zeros(40), np.cumsum(np.linspace(0.05, 12, 40)), np.full(20, 241.0)])
+    out = fixed(p)
+    assert (out[:40] == p[0]).all() and (out[-1] == p[-1]).all()
+    assert path(out).max() <= path(p).max() + 1
+
+
+def test_a_part_that_only_slides_starts_when_the_simulation_starts_it():
+    p = track(np.r_[np.zeros(50), np.cumsum(np.linspace(1.5, 0.2, 40)), np.full(20, 34.0)])
+    out = fixed(p, slide_settings(0.3))
+    assert (out[:50] == p[0]).all() and (out[-1] == p[-1]).all() and frames_until_rest(out) < frames_until_rest(p)

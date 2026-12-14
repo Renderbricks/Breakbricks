@@ -11,11 +11,12 @@ Shape = tuple[str, object]
 
 
 class Engine(Protocol):
-    def add_part(self, part: int, shape: Shape, mass: float, pose: np.ndarray) -> None:
-        """Make a part known; it gets a body with the next regroup"""
+    def add_part(self, part: int, shape: Shape, mass: float, pose: np.ndarray, outer: Shape | None = None) -> None:
+        """Make a part known; it gets a body with the next regroup. outer: the shape that meets the obstacles, where
+        it is not the one that meets other parts"""
 
-    def add_collider(self, key: int, shape: Shape, pose: np.ndarray, moving: bool) -> None:
-        """An obstacle that nothing can push"""
+    def add_collider(self, key: int, shape: Shape, pose: np.ndarray, moving: bool, as_part: bool = False) -> None:
+        """An obstacle that nothing can push. as_part: a part that is led, it meets others as parts meet"""
 
     def move_collider(self, key: int, pose: np.ndarray) -> None:
         """Where a moving obstacle is at the end of the next step"""

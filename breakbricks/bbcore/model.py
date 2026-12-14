@@ -6,10 +6,13 @@ import numpy as np
 
 from . import _vendor
 from . import net as N
+from . import poses as P
 from . import shapes as S
 
 DENSITY = 0.452e-3          # g per mm3 of hull: 2.18 g of a 2x4 brick over its 31.8 x 15.8 x 9.6 mm box
 TOUCH_MM = 0.2              # parts this close touch
+STUD_TOP = 1.92             # mm, stud and logo
+STUD_RING = np.array([[2.4 * np.cos(a), STUD_TOP, 2.4 * np.sin(a)] for a in np.arange(8) * np.pi / 4])
 
 
 @dataclass
@@ -20,6 +23,7 @@ class Model:
     names: list             # per part: its geometry file
     geometry: np.ndarray    # (n,) index into bodies
     bodies: list            # per geometry: (k, 3) vertices without studs in the part's own frame, mm
+    wholes: list            # per geometry: the vertices with all studs
     matrix: np.ndarray      # (n, 4, 4) part frame -> model space
     points: tuple           # net.placed_points: owner, start, axis, length, connector, kind
     reason: np.ndarray      # net.placed_points: why a part has no points
@@ -45,6 +49,8 @@ class Model:
 class Shapes:
     points: np.ndarray      # (sum k, 3) float32: hull corners of all parts, model space mm, relative to the centre
     first: np.ndarray       # (n + 1,) where each part's corners start
+    outer_points: np.ndarray    # the same of the whole part with its studs, not cut: what meets obstacles
+    outer_first: np.ndarray
     centre: np.ndarray      # (n, 3) model space mm
     mass: np.ndarray        # (n,) g
     radius: np.ndarray      # (n,) mm: farthest corner from the centre
@@ -62,15 +68,22 @@ class Shapes:
     def points_of(self, i):
         return self.local(i) + self.centre[i]
 
+    def outer(self, i):
+        return self.outer_points[self.outer_first[i]:self.outer_first[i + 1]]
+
     def placed(self, to_sim):
-        """The parts as the simulation wants them: ([engine.Shape], rest poses (n, 7)). to_sim: (4, 4) rigid, model
-        space -> sim space. At rest every part has the rotation zero: the corners themselves are turned."""
+        """The parts as the simulation wants them: ([engine.Shape], [whole part], rest poses (n, 7)). to_sim: (4, 4)
+        rigid, model space -> sim space. At rest every part has the rotation zero: the corners themselves are
+        turned."""
         turn = np.asarray(to_sim, float)[:3, :3]
-        points = self.points.astype(float) @ turn.T
+
+        def split(points, first):
+            points = points.astype(float) @ turn.T
+            return [("HULL", points[a:b]) for a, b in zip(first[:-1], first[1:], strict=True)]
         rest = np.zeros((self.n, 7))
         rest[:, :3] = self.centre @ turn.T + np.asarray(to_sim, float)[:3, 3]
         rest[:, 3] = 1
-        return [("HULL", points[a:b]) for a, b in zip(self.first[:-1], self.first[1:], strict=True)], rest
+        return split(self.points, self.first), split(self.outer_points, self.outer_first), rest
 
 
 def read(scene, parts, table):
@@ -83,7 +96,7 @@ def read(scene, parts, table):
     for k, c in enumerate(connector):
         if c[0] == "SNAP_CYL" and c[1] == "M" and abs(length[k] - 4) < 0.6 and {s[1] for s in c[2]} == {6.0}:
             by_part.setdefault(int(owner[k]), []).append(k)
-    names, geometry, bodies, seen = [], [], [], {}
+    names, geometry, bodies, wholes, seen = [], [], [], [], {}
     for i, part in enumerate(scene["parts"]):
         if convert.is_flexible(part):               # bent in Mecabricks: the part brings its own mesh
             key, mesh, extras = part["id"], part["geometry"], {}
@@ -102,37 +115,44 @@ def read(scene, parts, table):
             studs = [(turn @ (start[k] * N.LDU_TO_MM) + back[:3, 3], _unit(turn @ (axis[k] * N.LDU_TO_MM)))
                      for k in by_part.get(i, ())]
             for logo in extras.get("logos", ()):
-                up = _turned(logo["transform"]["quaternion"])
+                up = _matrix(logo["transform"]["quaternion"])[:, 1]
                 studs.append((np.array(logo["transform"]["position"], float) - 1.8 * up, up))
-            bodies.append(S.strip_studs(np.array(mesh["vertices"], float).reshape(-1, 3), studs))
+            vertices = np.array(mesh["vertices"], float).reshape(-1, 3)
+            bodies.append(S.strip_studs(vertices, studs))
+            rings = [STUD_RING @ _matrix(knob["transform"]["quaternion"]).T + knob["transform"]["position"]
+                     for knob in extras.get("knobs", ())]
+            wholes.append(np.concatenate([vertices, *rings]))
         geometry.append(seen[key])
-    return Model(scene, parts, table, names, np.array(geometry), bodies, matrix, placed, reason)
+    return Model(scene, parts, table, names, np.array(geometry), bodies, wholes, matrix, placed, reason)
 
 
 def _unit(v):
     return v / np.linalg.norm(v)
 
 
-def _turned(q):
-    """Where a quaternion x y z w puts the y axis"""
-    x, y, z, w = q
-    return np.array([2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)])
+def _matrix(q):
+    """(3, 3) of a quaternion as the files have it: x y z w"""
+    return P.matrices(np.array([0, 0, 0, q[3], q[0], q[1], q[2]], float))[:3, :3]
 
 
 def shapes_of(model, engine, progress=None):
     """The collision shapes of a model. engine: the module with hull() and contacts()"""
     small = [engine.hull(S.shrink(engine.hull(body)[0]))[0] for body in model.bodies]
-    hulls, low, high = [], np.empty((model.n, 3)), np.empty((model.n, 3))
+    large = [engine.hull(whole)[0] for whole in model.wholes]
+    hulls, whole, low, high = [], [], np.empty((model.n, 3)), np.empty((model.n, 3))
     for i in range(model.n):
         m = model.matrix[i]
         hulls.append(small[model.geometry[i]] @ m[:3, :3].T + m[:3, 3])
+        whole.append(large[model.geometry[i]] @ m[:3, :3].T + m[:3, 3])
         v = model.vertices(i)
         low[i], high[i] = v.min(0), v.max(0)
     hulls, _cuts, left = S.separate(hulls, engine.contacts, engine.hull, progress=progress)
     centre = np.array([h.mean(0) for h in hulls])
-    local = [(h - c).astype(np.float32) for h, c in zip(hulls, centre, strict=True)]
+    local, outer = ([(h - c).astype(np.float32) for h, c in zip(some, centre, strict=True)]
+                    for some in (hulls, whole))
     volume = np.array([engine.volume(body) for body in small])[model.geometry]
-    return Shapes(np.concatenate(local), np.r_[0, np.cumsum([len(p) for p in local])], centre,
+    return Shapes(np.concatenate(local), np.r_[0, np.cumsum([len(p) for p in local])],
+                  np.concatenate(outer), np.r_[0, np.cumsum([len(p) for p in outer])], centre,
                   np.maximum(volume * DENSITY, 1e-3), np.array([np.linalg.norm(p, axis=1).max() for p in local]),
                   low, high, left)
 

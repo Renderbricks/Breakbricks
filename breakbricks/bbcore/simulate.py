@@ -31,6 +31,7 @@ class Setup:
     friction: float
     rest: np.ndarray        # (n, 7) sim space
     shapes: list            # per part: engine.Shape in the part's own frame
+    outer: list | None      # per part: the shape that meets obstacles; None: the same
     mass: np.ndarray        # (n,) g
     colliders: list
     driven: dict            # part -> (n_frames, 7): led along its own keys
@@ -46,14 +47,15 @@ def run(setup, plan, engine, progress=None):
     n, frames = len(setup.rest), setup.n_frames
     for part in range(n):
         if part not in setup.driven:
-            engine.add_part(part, setup.shapes[part], setup.mass[part], setup.rest[part])
+            engine.add_part(part, setup.shapes[part], setup.mass[part], setup.rest[part],
+                            setup.outer[part] if setup.outer else None)
     led = {}                                                    # key -> poses per frame
     for key, collider in enumerate(setup.colliders):
         engine.add_collider(key, collider.shape, collider.poses[0], len(collider.poses) > 1)
         if len(collider.poses) > 1:
             led[key] = collider.poses
     for key, (part, path) in enumerate(sorted(setup.driven.items()), len(setup.colliders)):
-        engine.add_collider(key, setup.shapes[part], path[0], True)
+        engine.add_collider(key, setup.shapes[part], path[0], True, as_part=True)
         led[key] = path
     free = np.array([part for part in range(n) if part not in setup.driven], np.int64)
     out = np.empty((frames, n, 7), np.float32)
@@ -102,13 +104,14 @@ def _write(path, arrays):
 
 
 def save_job(path, setup, plan, settings):
-    kinds = sorted({shape[0] for shape in setup.shapes})
-    if set(kinds) - {"HULL"}:
-        raise ValueError("parts are hulls")
-    points = [np.asarray(shape[1], float) for shape in setup.shapes]
     arrays = {"rest": setup.rest, "mass": setup.mass, "gravity": np.asarray(setup.gravity, float),
-              "points": np.concatenate(points), "first": np.r_[0, np.cumsum([len(p) for p in points])],
               "plan_frames": plan.frames, "plan_labels": plan.labels, "plan_dynamic": plan.dynamic}
+    for name, shapes in (("shape", setup.shapes), ("outer", setup.outer or ())):
+        if any(kind != "HULL" for kind, _ in shapes):
+            raise ValueError("parts are hulls")
+        points = [np.asarray(points, float) for _, points in shapes]
+        arrays[name] = np.concatenate(points) if points else np.empty((0, 3))
+        arrays[name + "_first"] = np.r_[0, np.cumsum([len(p) for p in points], dtype=np.int64)]
     head = {name: getattr(setup, name) for name in ("frame_start", "frame_end", "fps", "substeps", "time_scale",
                                                     "friction")}
     head["engine"] = asdict(settings)
@@ -124,14 +127,16 @@ def save_job(path, setup, plan, settings):
 def load_job(path):
     with np.load(path) as data:
         head = json.loads(str(data["head"]))
-        first, points = data["first"], data["points"]
-        shapes = [("HULL", points[a:b]) for a, b in zip(first[:-1], first[1:], strict=True)]
+        hulls = []
+        for name in ("shape", "outer"):
+            first, points = data[name + "_first"], data[name]
+            hulls.append([("HULL", points[a:b]) for a, b in zip(first[:-1], first[1:], strict=True)])
         colliders = [Collider(_unpack(kind, f"collider_{i}", data), data[f"collider_{i}_poses"])
                      for i, kind in enumerate(head["colliders"])]
         driven = {part: data[f"driven_{part}"] for part in head["driven"]}
         engine = {name: tuple(v) if isinstance(v, list) else v for name, v in head["engine"].items()}
         setup = Setup(head["frame_start"], head["frame_end"], head["fps"], head["substeps"], head["time_scale"],
-                      data["gravity"], head["friction"], data["rest"], shapes, data["mass"], colliders, driven)
+                      data["gravity"], head["friction"], data["rest"], hulls[0], hulls[1] or None, data["mass"], colliders, driven)
         plan = Plan(data["plan_frames"], data["plan_labels"], data["plan_dynamic"])
     return setup, plan, EngineSettings(**engine)
 

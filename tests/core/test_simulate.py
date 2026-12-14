@@ -13,12 +13,12 @@ BRICK = np.array([15.9, 7.9, 4.8])
 FLOOR = S.Collider(("BOX", np.array([2000.0, 2000.0, 500.0])), np.array([[0, 0, -500, 1, 0, 0, 0]], float))
 
 
-def setup(places, half=BRICK, frames=24, colliders=(FLOOR,), gravity=-9810.0, driven=None, substeps=40):
+def setup(places, half=BRICK, frames=24, colliders=(FLOOR,), gravity=-9810.0, driven=None, substeps=40, outer=None):
     n = len(places)
     rest = np.tile([0, 0, 0, 1.0, 0, 0, 0], (n, 1))
     rest[:, :3] = places
     return S.Setup(1, frames, 24.0, substeps, 1.0, np.array([0, 0, gravity]), 0.5, rest,
-                   [("HULL", CORNERS * half)] * n, np.full(n, 2.2), list(colliders), dict(driven or {}))
+                   [("HULL", CORNERS * half)] * n, outer, np.full(n, 2.2), list(colliders), dict(driven or {}))
 
 
 def simulate(job, plan, **more):
@@ -169,6 +169,9 @@ def test_job_file_round_trip(tmp_path):
     assert (back.rest == job.rest).all() and (back.mass == job.mass).all() and (back.driven[0] == job.driven[0]).all()
     assert [c.shape[0] for c in back.colliders] == ["BOX", "BALL", "MESH"]
     assert (back.colliders[1].poses == ball.poses).all() and (back.shapes[1][1] == job.shapes[1][1]).all()
+    assert back.outer is None
+    S.save_job(tmp_path / "job.npz", S.Setup(**{**vars(job), "outer": job.shapes[::-1]}), plan, EngineSettings())
+    assert (S.load_job(tmp_path / "job.npz")[0].outer[0][1] == job.shapes[1][1]).all()
     assert (back.colliders[2].shape[1][1] == mesh.shape[1][1]).all()
 
 
@@ -194,3 +197,24 @@ def test_main_cancels_and_reports_errors(tmp_path):
     assert S.main(files) == 2 and not os.path.exists(files[1])
     report = json.load(open(files[2], encoding="utf-8"))
     assert report["state"] == "error" and "3" in report["message"]
+
+
+def test_obstacles_meet_the_whole_part_other_parts_its_body():
+    """Studs sit inside the part above, so parts meet without them; on the floor they must not sink in"""
+    studded = CORNERS * BRICK
+    studded[CORNERS[:, 2] < 0, 2] -= 2                          # studs below: the part lies on its head
+    job = setup([[0, 0, 30], [0, 0, 60]], frames=72, outer=[("HULL", studded)] * 2)
+    out, _ = simulate(job, plan_of(job))
+    assert out[-1, 0, 2] == pytest.approx(6.8, abs=0.1) and out[-1, 1, 2] - out[-1, 0, 2] == pytest.approx(9.6, abs=0.1)
+    ball = S.Collider(("BALL", np.array([10.0])), led(30, [0, 0, -60], [0, 0, 2]))
+    job = setup([[0, 0, 4.8]], frames=30, colliders=[ball], gravity=0, outer=[("HULL", studded)])
+    assert simulate(job, plan_of(job))[0][-1, 0, 2] == pytest.approx(-60 + 58 + 10 + 6.8, abs=0.5)
+
+
+def test_a_hand_animated_part_meets_its_neighbours_as_a_part():
+    """Whole shapes of neighbours overlap (a stud in the part above): between parts that must not count"""
+    tall = CORNERS * (BRICK + [0, 0, 2])
+    job = setup([[0, 0, 0], [0, 0, 9.7]], frames=20, colliders=[], gravity=0, outer=[("HULL", tall)] * 2,
+                driven={0: led(20, [0, 0, 0], [0, 0, 0])})
+    out, _ = simulate(job, plan_of(job, anchored=[0]))
+    assert np.abs(out[-1, 1, :3] - [0, 0, 9.7]).max() < 1e-3
