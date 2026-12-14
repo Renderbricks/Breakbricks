@@ -2,14 +2,22 @@
 fresh for each test."""
 import os
 import shutil
+import sys
 
 import bpy
 import local
 import pytest
 
-import breakbricks
-
-breakbricks.register()
+if os.environ.get("BREAKBRICKS_INSTALLED"):
+    # the installed extension under the name the tests use: they must see the modules Blender has registered
+    _name = os.environ["BREAKBRICKS_INSTALLED"]
+    assert _name in bpy.context.preferences.addons, "the extension is not enabled"
+    for _key in [key for key in sys.modules if key == _name or key.startswith(_name + ".")]:
+        sys.modules["breakbricks" + _key[len(_name):]] = sys.modules[_key]
+    print("testing", sys.modules["breakbricks"].__file__)
+else:
+    import breakbricks
+    breakbricks.register()
 FIXTURES = os.path.join(local.ROOT, "_CLAUDE_", "models", "fixtures")
 
 

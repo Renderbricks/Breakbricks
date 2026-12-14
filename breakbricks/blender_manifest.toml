@@ -17,7 +17,7 @@ wheels = [
 ]
 
 [permissions]
-files = "Reads the .zmbx model file, keeps simulation data beside the .blend"
+files = "Reads the .zmbx model, keeps simulations beside the .blend"
 
 [build]
 paths_exclude_pattern = ["__pycache__/", "*.pyc", "/.git/", "*.tmp"]
