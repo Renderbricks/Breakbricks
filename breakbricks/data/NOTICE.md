@@ -1,0 +1,15 @@
+# Sources and licences of the data in this folder
+
+**points.json.gz** – connection points of LDraw parts, derived from the **LDCad Shadow Library** by Roland Melkert and
+contributors, <https://github.com/RolandMelkert/LDCadShadowLibrary>. The commit it was built from is in the file itself
+(`_source`). Changes: only the parts named in `parts.csv` were taken, and every connection was reduced to its start,
+axis, length and connector type (`tools/build_points.py`).
+Licence of the source and of this derived file: **Creative Commons Attribution-ShareAlike 4.0 International**
+(CC BY-SA 4.0), full text in `LICENSE-CC-BY-SA-4.0.txt`.
+
+**parts.csv, colours.csv** – which LDraw part each Mecabricks part corresponds to, measured by Renderbricks.
+
+Part numbers and geometry names follow the LDraw Parts Library (<https://www.ldraw.org>) and Mecabricks
+(<https://www.mecabricks.com>); no geometry of either is contained here.
+
+LEGO® is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this project.
