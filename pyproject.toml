@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+pythonpath = ["breakbricks", "tests"]
+testpaths = ["tests/core"]
+markers = [
+  "models: needs the model folder (BREAKBRICKS_MODELS) or the LDraw libraries",
+  "engine: needs rapier3d",
+]
