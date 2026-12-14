@@ -118,16 +118,24 @@ def _controls(box, context, empty, settings):
         if active.type != "EMPTY" or active.empty_display_type not in ("SPHERE", "CUBE"):
             column.label(text="Only Empties as Sphere or Cube work", icon="ERROR")
         column.prop(own, "push")
+        row = column.row()
+        row.enabled = own.push
+        row.prop(own, "strength")
         column.prop(own, "delay")
-        column.prop(own, "spread")
-        column.prop(own, "seed")
+        row = column.column(align=True)
+        row.enabled = not own.push
+        row.prop(own, "spread")
+        row.prop(own, "seed")
+    column = box.column(align=True)
+    column.prop(settings, "fragment_size")
+    column.prop(settings, "fragment_seed")
     box.operator("breakbricks.preview")
     if settings.preview:
         found = json.loads(settings.preview)
         column = box.column(align=True)
         column.label(text=f"{found['opens']} connections open, frames {found['first']} to {found['last']}"
                      if found["opens"] else "No connection opens")
-        column.label(text=f"{found['released']} parts come off, {found['anchored']} are held")
+        column.label(text=f"{found['released']} parts come off in {found['pieces']} pieces, {found['anchored']} are held")
         if found["falls"]:
             column.label(text=f"{found['falls']} parts fall from the first frame", icon="ERROR")
         if found["several"]:
@@ -147,12 +155,14 @@ def _simulate(box, context, empty, settings):
     column.prop(settings, "substeps")
     column.prop(settings, "scale_feel")
     column.prop(settings, "friction")
+    column.prop(settings, "hold_n")
     box.operator("breakbricks.simulate", icon="PLAY")
 
 
 def _repair(box, context, empty, settings):
     box.label(text="Repair", icon="MODIFIER")
     column = box.column(align=True)
+    column.prop(settings, "smooth")
     column.prop(settings, "still_mm")
     column.prop(settings, "rest_mm")
     column.prop(settings, "slide", slider=True)

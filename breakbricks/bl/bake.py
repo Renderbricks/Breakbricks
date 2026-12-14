@@ -7,13 +7,14 @@ import json
 import os
 import uuid
 from dataclasses import dataclass, replace
+from itertools import product
 
 import bpy
 import numpy as np
 from mathutils import Quaternion
 
 from ..bbcore import poses as P
-from ..bbcore import repair, simulate
+from ..bbcore import chunks, flicker, repair, simulate
 from . import scene
 from .job import State, UserError
 
@@ -221,7 +222,17 @@ def load_raw(prepared):
 
 
 def repair_settings(settings):
-    return repair.RepairSettings(still_mm=settings.still_mm, rest_mm=settings.rest_mm, slide=settings.slide)
+    return repair.RepairSettings(still_mm=settings.still_mm, rest_mm=settings.rest_mm, slide=settings.slide,
+                                 smooth=settings.smooth)
+
+
+def record(then, raw):
+    """flicker.Record of a simulation. then: as load_raw gives it"""
+    s = then.shapes
+    low, high = s.box_min - s.centre, s.box_max - s.centre
+    corners = np.stack([np.where(pick, high, low) for pick in product((False, True), repeat=3)], 1)
+    labels, dynamic = chunks.per_frame(raw.plan, raw.frame_start, len(raw.poses))
+    return flicker.Record(labels, dynamic, corners @ then.to_sim[:3, :3].T, np.array([is_hand(ob) for ob in then.objects]))
 
 
 def apply_repair(prepared):
@@ -229,14 +240,14 @@ def apply_repair(prepared):
     then, raw = load_raw(prepared)
     yield "Repairing", 0, 1
     fixed = repair.repair(raw.poses, rest_pose(then, raw.poses.dtype), prepared.shapes.radius,
-                          repair_settings(prepared.empty.breakbricks))
-    return (yield from _write_then(then, fixed, raw.frame_start))
+                          repair_settings(prepared.empty.breakbricks), record(then, raw))
+    return (yield from _write_then(then, fixed, raw))
 
 
-def _write_then(then, poses, first):
-    report = yield from write(then, poses, first)
-    settings = then.empty.breakbricks
-    settings.result = f"{report.written} parts move, {len(report.locked)} locked"
+def _write_then(then, poses, raw):
+    report = yield from write(then, poses, raw.frame_start)
+    then.empty.breakbricks.result = (f"{report.written} parts move, {len(raw.yielded)} gave way under pressure, "
+                                     f"{len(report.locked)} locked")
     return report
 
 

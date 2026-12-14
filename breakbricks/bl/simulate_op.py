@@ -43,10 +43,11 @@ def planned(context):
     opens = (frames != NEVER) & (frames <= last)
     real = np.where(frames[opens] == FROM_START, first, frames[opens])
     _, several = pipeline.group_of(context, prepared)
+    leave = plan.dynamic[-1]
     prepared.empty.breakbricks.preview = json.dumps({
         "opens": int(opens.sum()), "of": len(frames), "first": int(real.min(initial=last)),
         "last": int(real.max(initial=first)), "released": int(plan.dynamic.any(0).sum()),
-        "anchored": int(held.sum()), "chunks": int(plan.labels[-1].max(initial=-1)) + 1,
+        "anchored": int(held.sum()), "pieces": len(np.unique(plan.labels[-1][leave])),
         "several": int(several.sum()), "falls": int(plan.dynamic[0].sum())})
     np.savez_compressed(os.path.join(prepared.folder, "plan.npz"), frames=plan.frames, labels=plan.labels,
                         dynamic=plan.dynamic)

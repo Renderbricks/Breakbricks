@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from ..bbcore import bonds, chunks, groups, schedule, simulate
+from ..bbcore import bonds, chunks, fragments, groups, schedule, simulate
 from ..bbcore.constants import FROM_START, HOLD, KIND, NEVER, RELEASE, EngineSettings
 from . import bake
 from .sample import SLAB_MM
@@ -78,7 +78,10 @@ def first_move(path, rest):
 
 
 def plan(context, prepared, sampled, first, last):
-    """(net, break frames, anchored, anchor_until, chunks.Plan as far as it is known, bonds.Breaks)"""
+    """(net, break frames, anchored, anchor_until, chunks.Plan as far as it is known, bonds.Breaks).
+
+    The rules, the later ones beat the earlier: a control that only releases opens what it touches; one that pushes
+    frees the fragment it runs into; Hold groups stay whole; what is set by hand; parts of the hand layer."""
     settings = prepared.empty.breakbricks
     net, n = used_net(prepared), prepared.net.n_parts
     entry, _ = group_of(context, prepared)
@@ -90,18 +93,28 @@ def plan(context, prepared, sampled, first, last):
         held |= low <= low.min() + LOWEST_MM
     until = np.full(n, NEVER, np.int64)
     a, b = net.pairs[:, 0], net.pairs[:, 1]
-    position = net.position @ prepared.to_sim[:3, :3].T + prepared.to_sim[:3, 3]
-    frames = schedule.release_frames(position, groups.breakable(behaviour[a], behaviour[b]), sampled.volumes, first)
-    frames = schedule.apply_overrides(frames, net.pairs, overrides(prepared.empty)[1])
-    rest = bake.rest_pose(prepared, float)
+    rest, s = bake.rest_pose(prepared, float), prepared.shapes
     for number, ob in enumerate(prepared.objects):      # parts of the hand layer stand or go their own way
         if bake.is_hand(ob):
             held[number] = True
             if number in sampled.driven:
                 until[number] = first + first_move(sampled.driven[number], rest[number])
+    turn, at = prepared.to_sim[:3, :3].T, prepared.to_sim[:3, 3]
+    by_hand = overrides(prepared.empty)[1]
+    named = np.array([tuple(pair) in by_hand for pair in net.pairs.tolist()], bool)
+    never = np.array([by_hand.get(tuple(pair)) == NEVER for pair in net.pairs.tolist()], bool)
+    firm = ~groups.breakable(behaviour[a], behaviour[b]) | never
+    whole = fragments.joined(n, net.pairs, firm)
+    unit = fragments.units(fragments.fragments(n, net.pairs, s.centre, settings.fragment_size, settings.fragment_seed,
+                                               whole), whole, held)
+    touch = schedule.release_frames(net.position @ turn + at, ~firm, sampled.volumes, first)
+    on_surface = s.sample_points @ turn + np.repeat(rest[:, :3], np.diff(s.sample_first), 0)
+    hit = schedule.hit_frames(on_surface, s.sample_first, rest[:, :3], s.radius, sampled.volumes, first)
+    frames = schedule.apply_overrides(schedule.break_frames(net.pairs, touch, hit, unit, firm), net.pairs, by_hand)
     frames = np.minimum(frames, np.minimum(until[a], until[b]))
-    return (net, frames, held, until, chunks.plan(n, net.pairs, frames, held, first, last, until),
-            bonds.known(n, net.pairs, frames, held, until))
+    breaks = replace(bonds.known(n, net.pairs, frames, held, until), unit=unit, firm=firm | named,
+                     yields=~held & (behaviour != HOLD), hold_n=float(settings.hold_n))
+    return net, frames, held, until, chunks.plan(n, net.pairs, frames, held, first, last, until), breaks
 
 
 def job(context, prepared, sampled, first, last):

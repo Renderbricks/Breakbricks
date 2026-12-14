@@ -146,7 +146,7 @@ def test_a_part_moved_after_it_fell_once_stays_where_it_was_put(case, zmbx):
 def test_a_thin_fast_blade_opens_everything_on_its_way(case):
     opened = []
     for frames in (300, 5):
-        control = ball(case, spread=0)
+        control = ball(case, spread=0, push=False)
         control.empty_display_type, control.empty_display_size, control.scale = "CUBE", 1, (0.001, 0.2, 0.2)
         low, high = box(case)
         middle = (low + high) / 2

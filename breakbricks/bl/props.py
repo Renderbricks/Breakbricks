@@ -47,12 +47,20 @@ class BreakbricksModel(bpy.types.PropertyGroup):
                ("NONE", "None", "Only collections that are marked as anchored")])
 
     controls: PointerProperty(type=bpy.types.Collection, name="Control objects")
+    fragment_size: IntProperty(
+        name="Fragment size", default=5, min=1, soft_max=100,
+        description="How many parts stay together where something runs into the model, on average. 1: every part that "
+                    "is hit comes off alone")
+    fragment_seed: IntProperty(name="Seed", default=0, min=0, description="Another number, other fragments")
 
     colliders: CollectionProperty(type=BreakbricksColliders)
     collider_index: IntProperty()
     floor: BoolProperty(name="Floor under the model", default=True,
                         description="An endless floor at the height the model stands on")
 
+    hold_n: FloatProperty(
+        name="Holds up to", default=10.0, min=0, soft_max=100, precision=1,
+        description="Parts that stand give way when they are pressed harder than this (newtons). 0: they never do")
     substeps: IntProperty(name="Quality", default=40, min=10, max=200, soft_max=120,
                           description="Calculation steps per frame: more for fast hits and tall piles")
     scale_feel: FloatProperty(name="Scale feel", default=1.0, min=0.1, max=1000, soft_max=100,
@@ -60,6 +68,8 @@ class BreakbricksModel(bpy.types.PropertyGroup):
                                           "that many times as big")
     friction: FloatProperty(name="Friction", default=0.5, min=0, max=2, soft_max=1)
 
+    smooth: BoolProperty(name="Smooth flicker", default=_REPAIR.smooth,
+                         description="Takes out what jerks to and fro from one frame to the next")
     still_mm: FloatProperty(name="Standing still", default=_REPAIR.still_mm, min=0, max=10, precision=2,
                             description="Parts that never leave their place by more than this (mm) do not move at all")
     rest_mm: FloatProperty(name="Rest", default=_REPAIR.rest_mm, min=0, max=5, precision=2,
@@ -75,10 +85,16 @@ class BreakbricksModel(bpy.types.PropertyGroup):
 
 class BreakbricksControl(bpy.types.PropertyGroup):
     """On a control object"""
-    push: BoolProperty(name="Push", default=True, description="Also pushes the released parts away")
+    push: BoolProperty(name="Push", default=True,
+                       description="Runs into the parts: what it hits breaks off in fragments and is pushed away. Off: "
+                                   "only opens the connections it touches")
+    strength: FloatProperty(name="Push strength", default=100.0, min=0.1, soft_max=1000, precision=1,
+                            description="How many times its own weight a part can be pushed with. Lower: heavy chunks "
+                                        "resist and the object passes through them")
     delay: IntProperty(name="Delay", default=0, min=0, max=1000, description="Frames between the touch and the break")
     spread: IntProperty(name="Spread", default=3, min=0, max=1000,
-                        description="Connections open up to this many frames later, each at its own time")
+                        description="Connections open up to this many frames later, each at its own time. Only "
+                                    "without Push")
     seed: IntProperty(name="Seed", default=0, min=0, description="Another number, another spread")
 
 

@@ -108,15 +108,18 @@ def _control(out, ob, world):
     radius = ob.empty_display_size
     world = world @ np.diag([radius, radius, radius, 1.0])
     settings, kind = ob.breakbricks_control, "BALL" if ob.empty_display_type == "SPHERE" else "BOX"
-    out.volumes.append(Volume("SPHERE" if kind == "BALL" else "BOX", world, settings.delay, settings.spread,
-                              settings.seed))
-    if not settings.push:
-        return
     path, size = split(world)
-    if size.min() <= 0:
-        return out.notes.append(f"{ob.name} has the size zero at times and does not push")
-    if np.ptp(size, axis=0).max() > 1e-3 * size.max():
-        return out.notes.append(f"{ob.name} changes its size: it releases but does not push")
+    push = settings.push
+    if push and size.min() <= 0:
+        push = False
+        out.notes.append(f"{ob.name} has the size zero at times and does not push")
+    elif push and np.ptp(size, axis=0).max() > 1e-3 * size.max():
+        push = False
+        out.notes.append(f"{ob.name} changes its size: it releases but does not push")
+    out.volumes.append(Volume("SPHERE" if kind == "BALL" else "BOX", world, settings.delay, settings.spread,
+                              settings.seed, push))
+    if not push:
+        return
     size = size[0]
     if kind == "BOX":
         shape = ("BOX", size)
@@ -124,7 +127,7 @@ def _control(out, ob, world):
         shape = ("BALL", size[:1])
     else:
         shape = ("HULL", ball_points() * size)
-    out.colliders.append(Collider(shape, _still(path)))
+    out.colliders.append(Collider(shape, _still(path), settings.strength))
 
 
 def ball_points(n=96):
