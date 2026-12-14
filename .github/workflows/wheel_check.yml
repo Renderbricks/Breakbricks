@@ -1,0 +1,47 @@
+# Does the rapier3d wheel load from a Blender extension, in Blender's process and in a child process?
+name: wheel check
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/wheel_check.yml", "tools/wheel_check/**"]
+permissions:
+  contents: read
+env:
+  BLENDER: "5.3.0"
+jobs:
+  load:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, zip: linux_x64, file: linux-x64.tar.xz}
+          - {os: macos-14, zip: macos_arm64, file: macos-arm64.dmg}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Blender
+        run: |
+          curl -fsSL -o blender.pkg "https://download.blender.org/release/Blender${BLENDER%.*}/blender-${BLENDER}-${{ matrix.file }}"
+          if [ "$RUNNER_OS" = macOS ]; then
+            hdiutil attach -nobrowse -mountpoint /tmp/bl blender.pkg
+            cp -R /tmp/bl/Blender.app "$HOME/Blender.app"
+            echo "BLENDER_EXE=$HOME/Blender.app/Contents/MacOS/Blender" >> "$GITHUB_ENV"
+          else
+            mkdir "$HOME/bl" && tar -xJf blender.pkg -C "$HOME/bl" --strip-components 1
+            sudo apt-get update -q && sudo apt-get install -yq libegl1 libgl1 libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libxrender1 libsm6 libice6
+            echo "BLENDER_EXE=$HOME/bl/blender" >> "$GITHUB_ENV"
+          fi
+      - name: Wheels, unmodified from PyPI
+        run: |
+          for t in win_amd64 macosx_11_0_arm64 manylinux2014_x86_64; do
+            python3 -m pip download rapier3d==0.36.1 --only-binary=:all: --no-deps --python-version 3.13 --platform $t -d tools/wheel_check/wheels
+          done
+      - name: Install and load
+        run: |
+          export BLENDER_USER_RESOURCES="$RUNNER_TEMP/user"; mkdir -p "$BLENDER_USER_RESOURCES" zips
+          "$BLENDER_EXE" --command extension build --split-platforms --source-dir tools/wheel_check --output-dir zips
+          "$BLENDER_EXE" --command extension install-file -r user_default --enable zips/bb_wheeltest-0.0.1-${{ matrix.zip }}.zip
+          "$BLENDER_EXE" --background --python tools/wheel_check/check.py 2>&1 | tee out.txt
+          test "$(grep -c RAPIER_OK out.txt)" = 2
