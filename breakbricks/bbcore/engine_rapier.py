@@ -14,18 +14,25 @@ _SCALE = 0.01               # geometry questions: mm -> engine units of 10 cm, w
 
 
 def _hull(points):
-    """(corners, triangles) of the convex hull; ValueError where the points have no volume"""
+    """(corners, triangles) of the convex hull; ValueError where the points have no volume. Rapier's hull gives up on
+    some sets with corners that nearly coincide: then they are put together, step by step more of them"""
     points = np.asarray(points, float)
     middle = points.mean(0)
-    try:
-        corners, faces = R.SharedShape.convex_hull((points - middle) * _SCALE).as_convex_polyhedron().to_trimesh()
-    except R.MeshConversionError as error:
-        raise ValueError("these points have no volume") from error
-    corners, faces = np.asarray(corners, float) / _SCALE + middle, np.asarray(faces, np.int64)
+    for digits in (None, 4, 3, 2):
+        some = points - middle if digits is None else np.unique(np.round(points - middle, digits), axis=0)
+        try:
+            corners, faces = R.SharedShape.convex_hull(some * _SCALE).as_convex_polyhedron().to_trimesh()
+        except R.MeshConversionError:
+            continue
+        corners, faces = np.asarray(corners, float) / _SCALE + middle, np.asarray(faces, np.int64)
+        if _volume(corners, faces) > 1e-9:
+            return corners, faces
+    raise ValueError("these points have no volume")
+
+
+def _volume(corners, faces):
     a, b, c = (corners[faces[:, k]] - corners[0] for k in range(3))
-    if abs((a * np.cross(b, c)).sum()) < 1e-9:
-        raise ValueError("these points have no volume")
-    return corners, faces
+    return abs((a * np.cross(b, c)).sum()) / 6
 
 
 def hull(points):
@@ -57,8 +64,7 @@ def decomposition(vertices, triangles):
 
 def volume(points):
     """Volume of the convex hull, mm3"""
-    middle = np.asarray(points, float).mean(0)
-    return R.Collider.convex_hull((np.asarray(points, float) - middle) * _SCALE).build().volume / _SCALE ** 3
+    return _volume(*_hull(points))
 
 
 def contacts(hulls, reach):
@@ -69,7 +75,7 @@ def contacts(hulls, reach):
     for i, points in enumerate(hulls):
         middle = points.mean(0)
         world.add_body(R.RigidBody.dynamic().translation(tuple(middle * _SCALE)),
-                       [R.Collider.convex_hull((points - middle) * _SCALE).user_data(i)])
+                       [R.Collider.convex_hull((_hull(points)[0] - middle) * _SCALE).user_data(i)])
     world.detect_collisions()
     pairs, depth, normal = [], [], []
     for pair in world.narrow_phase.contact_pairs():
@@ -99,10 +105,10 @@ class _Pusher:
     now: np.ndarray             # its pose, and the one at the end of the next step
     next: np.ndarray
 
-    def velocity(self, dt):
-        """mm/s of its origin, rad/s"""
-        turn = P.multiply(self.next[3:], P.conjugate(self.now[3:]))
-        return (self.next[:3] - self.now[:3]) / dt, P.rotation_vector(turn) / dt
+    def velocity(self, was, dt):
+        """mm/s of its origin, rad/s, on its way from the pose was in the next step"""
+        turn = P.multiply(self.next[3:], P.conjugate(was[3:]))
+        return (self.next[:3] - was[:3]) / dt, P.rotation_vector(turn) / dt
 
 
 class RapierEngine:
@@ -131,6 +137,7 @@ class RapierEngine:
         self._led = {}                              # key -> handle
         self._pushers = {}                          # key -> Pusher
         self._spin = {}                             # handle of a moving body -> squared radius of its inertia
+        self._force = None                          # what pressed() found last
         self._past, self._braked = [], set()        # the last frames (poses, owners); numbers of bodies that rock
         self._gather()
 
@@ -139,7 +146,7 @@ class RapierEngine:
         kind, data = shape
         try:
             if kind == "HULL":
-                made = R.Collider.convex_hull(np.asarray(data, float) * self.k)
+                made = R.Collider.convex_hull(_hull(data)[0] * self.k)
             elif kind == "BOX":
                 made = R.Collider.cuboid(*(np.asarray(data, float) * self.k).tolist())
             elif kind == "BALL":
@@ -227,6 +234,7 @@ class RapierEngine:
             self.world.remove_body(old[number][0])
             self._spin.pop(old[number][0], None)
         self._owner = {part: number for number, body in self._bodies.items() for part in body[1]}
+        self._force = None
         self._gather()
 
     def step(self):
@@ -254,6 +262,9 @@ class RapierEngine:
         return pose
 
     def pressed(self, least):
+        bodies = self.world.rigid_bodies
+        if self._force is not None and all(bodies[handle].is_sleeping for handle in self._handles):
+            return self._force                      # nothing has changed since
         standing = {body[0]: body[1][0] for body in self._bodies.values() if body[2] == _STANDS}
         colliders, out = self.world.colliders, np.zeros(len(self._pose))
         newton = 1 / (self.world.integration_parameters.dt * 1000 * self.s.scale)       # impulse in g m -> N
@@ -264,6 +275,7 @@ class RapierEngine:
                     part = standing.get(colliders[handle].parent)
                     if part is not None:
                         out[part] += force
+        self._force = out
         return out
 
     # -- pushing and calming --------------------------------------------------------------------------------------
@@ -287,9 +299,11 @@ class RapierEngine:
                     if point.dist < min(0.0, deepest[body][0] if body in deepest else 0.0):
                         at = other.position.transform_point(point.local_p2 if first else point.local_p1)
                         deepest[body] = point.dist, at, _array(manifold.data.normal) * (1 if first else -1)
-        linear, spin = pusher.velocity(dt)
+        was, pusher.now = pusher.now, pusher.next
+        if not deepest:
+            return
+        linear, spin = pusher.velocity(was, dt)
         rests = not (linear.any() or spin.any())
-        pusher.now = pusher.next
         most = self.s.push_speed * k
         for handle, (dist, at, normal) in deepest.items():
             body = bodies[handle]

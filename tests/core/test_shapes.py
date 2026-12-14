@@ -60,3 +60,13 @@ def test_hull_drops_inner_points_and_gives_outward_planes():
     points, planes = engine_rapier.hull(np.concatenate([box((10, 10, 10)), [[5, 5, 5]]]))
     assert len(points) == 8 and (points @ planes[:, :3].T + planes[:, 3] < 1e-3).all()
     assert np.allclose(np.linalg.norm(planes[:, :3], axis=1), 1, atol=1e-5)
+
+
+@pytest.mark.engine
+def test_hull_and_volume_stand_corners_that_nearly_coincide():
+    from bbcore import engine_rapier
+    rng = np.random.default_rng(1)
+    corners = np.concatenate([box((10, 4, 2)) + rng.uniform(-1, 1, (8, 3)) * 10.0 ** -k for k in range(3, 9)])
+    points, planes = engine_rapier.hull(corners)
+    assert (corners @ planes[:, :3].T + planes[:, 3]).max() < 0.1
+    assert engine_rapier.volume(corners) == pytest.approx(80, rel=0.01)

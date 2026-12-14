@@ -78,7 +78,10 @@ def _join(parts, empty, most, engine):
     known = {}                                          # (i, j) -> (cells, volume, corners); i < j never change
 
     def joint(i, j):
-        corners, planes = engine.hull(np.concatenate([parts[i], parts[j]]))
+        try:
+            corners, planes = engine.hull(np.concatenate([parts[i], parts[j]]))
+        except ValueError:                              # the engine cannot: they stay apart
+            return len(empty) + most + 1, 0.0, None
         return int(_inside(planes, empty, 0.25).sum()), engine.volume(corners), corners
     new = len(parts)
     while len(parts) > 1:

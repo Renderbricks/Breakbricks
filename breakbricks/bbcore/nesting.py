@@ -129,7 +129,6 @@ def apart(corners_a, planes_a, corners_b, planes_b, tol=0.05):
 
 class Nest:
     """What still sits in what during a run. look() is asked once per frame"""
-    MOVED_MM, MOVED_TURN = 0.05, 2e-3       # less: a pair is as it was and nothing has to be worked out
     DEEP = 0.03                             # mm: a stud with no point deeper in the other part is free
 
     def __init__(self, corners, planes, studs, nested, colour, cover, whole):
@@ -141,58 +140,79 @@ class Nest:
         for part, stud, other in np.asarray(cover).tolist():
             under.setdefault((part, other), []).append(stud)
             self.covered[part][stud] += 1
-        self._under = list(under.values())
-        self._covers = np.array(list(under), np.int64).reshape(-1, 2)
-        self._nested = np.asarray(nested, np.int64).reshape(-1, 2)
-        self._whole = [P.relative(whole[pairs[:, 0]], whole[pairs[:, 1]]) for pairs in (self._covers, self._nested)]
-        self.member, self.see = masks(self._colour, self._nested)
+        # per pair: its stud numbers and their ring points (studs, 27, 3)
+        self._under = [(numbers, np.array([stud_points(studs[part][k], STUD_RING) for k in numbers]))
+                       for (part, _), numbers in under.items()]
+        self._covers = _Pairs(list(under), whole)
+        self._nested = _Pairs(nested, whole)
+        self.member, self.see = masks(self._colour, self._nested.pairs)
 
     def look(self, pose):
         """([(part, stud)] that came free, [part] whose member and see changed) with the parts at these poses"""
         free, changed = [], set()
-        if len(self._covers):
-            now, moved = self._moved(self._covers, self._whole[0], pose)
-            keep = np.ones(len(self._covers), bool)
-            for k in moved:
-                part, other = self._covers[k].tolist()
-                still = [s for s in self._under[k] if self._sits(self._studs[part][s], now[k], other)]
-                for s in set(self._under[k]) - set(still):
-                    self.covered[part][s] -= 1
-                    if not self.covered[part][s]:
-                        free.append((part, s))
-                self._under[k], keep[k] = still, bool(still)
-            self._covers, self._whole[0] = self._covers[keep], self._whole[0][keep]
+        keep = np.ones(len(self._covers.pairs), bool)
+        for k, seen in self._covers.moved(pose):
+            part, other = self._covers.pairs[k].tolist()
+            numbers, rings = self._under[k]
+            sits = self._sits(rings, seen, other)
+            for stud in np.array(numbers)[~sits].tolist():
+                self.covered[part][stud] -= 1
+                if not self.covered[part][stud]:
+                    free.append((part, stud))
+            self._under[k] = np.array(numbers)[sits].tolist(), rings[sits]
+            keep[k] = sits.any()
+        if not keep.all():
+            self._covers.keep(keep)
             self._under = [u for u, k in zip(self._under, keep, strict=True) if k]
-        if len(self._nested):
-            now, moved = self._moved(self._nested, self._whole[1], pose)
-            keep = np.ones(len(self._nested), bool)
-            for k in moved:
-                a, b = self._nested[k].tolist()
-                if self._apart(a, b, now[k]):
-                    keep[k] = False
-                    changed |= {a, b}
-            if changed:
-                self._nested, self._whole[1] = self._nested[keep], self._whole[1][keep]
-                self.member, self.see = masks(self._colour, self._nested)
+        keep = np.ones(len(self._nested.pairs), bool)
+        for k, seen in self._nested.moved(pose):
+            a, b = self._nested.pairs[k].tolist()
+            if self._apart(a, b, seen):
+                keep[k] = False
+                changed |= {a, b}
+        if changed:
+            self._nested.keep(keep)
+            self.member, self.see = masks(self._colour, self._nested.pairs)
         return sorted(free), sorted(changed)
 
-    def _moved(self, pairs, was, pose):
-        now = P.relative(pose[pairs[:, 0]], pose[pairs[:, 1]])
-        turn = P.multiply(P.conjugate(was[:, 3:]), now[:, 3:])[:, 1:]
-        off = (np.abs(now[:, :3] - was[:, :3]).max(1) > self.MOVED_MM) | (np.abs(turn).max(1) > self.MOVED_TURN)
-        return now, np.flatnonzero(off).tolist()
-
-    def _sits(self, stud, other_pose, other):
-        """Whether the stud is in a piece of the part that stands at other_pose in the stud's part"""
-        ring = stud_points(stud, STUD_RING)
-        ring = P.rotate(P.conjugate(other_pose[None, 3:]), ring - other_pose[:3])
-        return any((ring @ p[:, :3].T + p[:, 3] <= -self.DEEP).all(1).any() for p in self._planes[other])
+    def _sits(self, rings, other_pose, other):
+        """(studs,) whether each is in a piece of the part that stands at other_pose in the studs' part"""
+        turn = P.matrices(other_pose)[:3, :3]
+        points = (rings - other_pose[:3]) @ turn
+        out = np.zeros(len(rings), bool)
+        for p in self._planes[other]:
+            out |= (points @ p[:, :3].T + p[:, 3] <= -self.DEEP).all(2).any(1)
+        return out
 
     def _apart(self, a, b, b_pose):
         turn, at = P.matrices(b_pose)[:3, :3], b_pose[:3]
         corners = [c @ turn.T + at for c in self._corners[b]]
         planes = [np.c_[p[:, :3] @ turn.T, p[:, 3] - p[:, :3] @ turn.T @ at] for p in self._planes[b]]
         return apart(self._corners[a], self._planes[a], corners, planes)
+
+
+class _Pairs:
+    """Pairs of parts and how the second one stood in the first one's frame: in the whole model, and at the last look"""
+    MOVED_MM, MOVED_TURN = 0.05, 2e-3       # less: the pair is as it was in the model
+
+    def __init__(self, pairs, whole):
+        self.pairs = np.asarray(pairs, np.int64).reshape(-1, 2)
+        self.whole = self.last = P.relative(whole[self.pairs[:, 0]], whole[self.pairs[:, 1]])
+
+    def moved(self, pose):
+        """[(row, pose of the second in the first)] of the pairs that are no longer as in the model and have moved
+        since the last look"""
+        if not len(self.pairs):
+            return []
+        now = P.relative(pose[self.pairs[:, 0]], pose[self.pairs[:, 1]])
+        turn = P.multiply(P.conjugate(self.whole[:, 3:]), now[:, 3:])[:, 1:]
+        off = (np.abs(now[:, :3] - self.whole[:, :3]).max(1) > self.MOVED_MM) | (np.abs(turn).max(1) > self.MOVED_TURN)
+        off &= np.abs(now - self.last).max(1) > 1e-9
+        self.last = now
+        return [(k, now[k]) for k in np.flatnonzero(off).tolist()]
+
+    def keep(self, rows):
+        self.pairs, self.whole, self.last = self.pairs[rows], self.whole[rows], self.last[rows]
 
 
 def stud_pose(stud):
