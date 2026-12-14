@@ -3,13 +3,12 @@
 Blender writes a job file, this process writes the raw poses; if the engine dies, Blender lives. Start reading at
 run()."""
 import json
-import os
 import sys
-import time
 from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from . import child
 from . import poses as P
 from .chunks import Plan
 from .constants import EngineSettings
@@ -146,51 +145,23 @@ def load_raw(path):
         return data["poses"], int(data["frame_start"])
 
 
-# -- child process --------------------------------------------------------------------------------------------------
-def _report(path, frame, of, state, message=""):
-    temporary = path + ".tmp"
-    with open(temporary, "w", encoding="utf-8") as handle:
-        json.dump({"frame": frame, "of": of, "state": state, "message": message}, handle)
-    for _ in range(20):
-        try:
-            return os.replace(temporary, path)
-        except PermissionError:             # Windows: Blender is reading it this moment
-            time.sleep(0.02)
-
-
 def main(argv):
-    """0 done, 1 cancelled, 2 error; the raw file exists only after 0. A file "cancel" beside the progress file
-    ends the run."""
+    """The raw file appears only when the run is complete"""
     job, raw, progress = argv
-    stop = os.path.join(os.path.dirname(os.path.abspath(progress)), "cancel")
-    said = [0.0]
-    frames = 0
 
-    def tell(frame, of):
-        now = time.monotonic()
-        if now - said[0] > 0.2:
-            said[0] = now
-            _report(progress, frame, of, "run")
-        return not os.path.exists(stop)
-
-    try:
+    def work(report):
         from .engine_rapier import RapierEngine
+        report.stage("Simulating")
         setup, plan, settings = load_job(job)
-        frames = setup.n_frames
         engine = RapierEngine(settings, setup.gravity, setup.time_scale / (setup.fps * setup.substeps), setup.friction)
-        poses, done = run(setup, plan, engine, tell)
+        poses, done = run(setup, plan, engine, report)
         if not done:
-            _report(progress, len(poses), frames, "cancelled")
-            return 1
+            raise child.Cancelled
         if not np.isfinite(poses).all():
             raise ValueError("the simulation blew up: a part has no position any more")
-        save_raw(raw + ".part", poses, setup.frame_start)
-        os.replace(raw + ".part", raw)
-        _report(progress, frames, frames, "done")
-        return 0
-    except BaseException as error:          # the engine's own panics are no Exception
-        _report(progress, 0, frames, "error", f"{type(error).__name__}: {error}")
-        return 2
+        child.write_whole(raw, lambda path: save_raw(path, poses, setup.frame_start))
+
+    return child.Report(progress).run(work)
 
 
 if __name__ == "__main__":

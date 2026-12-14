@@ -1,0 +1,237 @@
+"""Write poses as keyframes onto the original parts, and take them off again.
+
+One Action "BB <model>" holds a slot per moving part, with keys only while the part moves. What the user has keyed or
+locked is never overwritten: a fingerprint of the curves as Breakbricks wrote them tells whose they are."""
+import hashlib
+import json
+import os
+from dataclasses import dataclass, replace
+
+import bpy
+import numpy as np
+from mathutils import Quaternion
+
+from ..bbcore import poses as P
+from ..bbcore import repair, simulate
+from . import scene
+from .job import State, UserError
+
+LOCKED, MARK = "bb_locked", "bb_fingerprint"
+CHANNELS = [("location", k) for k in range(3)] + [("rotation_quaternion", k) for k in range(4)]
+
+
+@dataclass
+class WriteReport:
+    written: int            # parts with keys now
+    kept_hand: list         # numbers of parts whose curves turned out to be edited by hand: they are locked now
+    locked: list            # numbers of all parts that were left alone
+
+
+def curves_of(ob):
+    """The F-curves that animate an object"""
+    data = ob.animation_data
+    if data is None or data.action is None or data.action_slot is None:
+        return []
+    action, slot = data.action, data.action_slot
+    return [curve for layer in action.layers for strip in layer.strips
+            for bag in [strip.channelbag(slot)] if bag for curve in bag.fcurves]
+
+
+def fingerprint(ob):
+    """Hash over all keys of an object's curves"""
+    digest = hashlib.sha1()
+    for curve in curves_of(ob):
+        points = curve.keyframe_points
+        values = np.empty(2 * len(points), np.float32)
+        points.foreach_get("co", values)
+        digest.update(f"{curve.data_path}[{curve.array_index}]{len(curve.modifiers)}{curve.mute}".encode())
+        digest.update(values.tobytes())
+    return digest.hexdigest()
+
+
+def is_hand(ob):
+    """Locked, or animated by something else than Breakbricks"""
+    if ob.get(LOCKED):
+        return True
+    if not scene.animated(ob):
+        return False
+    data = ob.animation_data
+    return bool(data.drivers or data.nla_tracks) or ob.get(MARK) != fingerprint(ob)
+
+
+def our_action(empty):
+    name = empty.get("bb_action")
+    return bpy.data.actions.get(name) if name else None
+
+
+def clear(empty, objects):
+    """Take our keys off these parts and put them back to rest"""
+    action = our_action(empty)
+    mine = {ob for ob in objects if ob.animation_data and ob.animation_data.action == action and action}
+    everything = action is not None and all(
+        ob in mine for ob in empty.children if ob.animation_data and ob.animation_data.action == action)
+    slots = [ob.animation_data.action_slot for ob in mine] if not everything else []
+    for ob in objects:
+        if ob in mine:
+            ob.animation_data_clear()
+        if scene.REST in ob:
+            scene.put_to_rest(ob)
+        if MARK in ob:
+            del ob[MARK]
+    if everything:
+        bpy.data.actions.remove(action)
+    for slot in slots:
+        if slot is not None:
+            action.slots.remove(slot)
+
+
+def own_channels(prepared, world):
+    """(frames, 7) location and quaternion, per part, so that it stands at world (frames, n, 4, 4)"""
+    frames = len(world)
+    out = np.empty((frames, len(prepared.objects), 7))
+    for number, ob in enumerate(prepared.objects):
+        below = np.linalg.solve(prepared.empty_world @ np.array(ob.matrix_parent_inverse), world[:, number])
+        size = np.linalg.norm(below[0, :3, :3], axis=0) * np.sign([a * b for a, b in zip(ob.scale, ob.delta_scale,
+                                                                                         strict=True)])
+        below[:, :3, :3] /= size
+        channels = P.from_matrices(below)
+        channels[:, :3] -= np.array(ob.delta_location)
+        mode = ob[scene.REST]["mode"] if scene.REST in ob else ob.rotation_mode
+        extra = scene.delta_rotation(ob, mode)
+        channels[:, 3:] = P.multiply(np.array(extra.conjugated())[None], channels[:, 3:])
+        out[:, number] = channels
+    return out
+
+
+def world_of(prepared, poses, numbers):
+    """Poses relative to rest (frames, k, 7) -> world matrices of these parts. prepared.to_sim must be the one the
+    simulation ran with."""
+    centre = prepared.shapes.centre[numbers] @ prepared.to_sim[:3, :3].T + prepared.to_sim[:3, 3]
+    poses = poses.astype(float)
+    turn = P.matrices(poses)                                        # x -> R (x - centre) + position
+    turn[..., :3, 3] = poses[..., :3] - P.rotate(poses[..., 3:], centre[None])
+    turn[..., :3, 3] /= prepared.mm                                 # from mm to the scene's units
+    return turn @ prepared.rest_world[numbers]
+
+
+def write(prepared, poses, first):
+    """Generator (job.py) that returns a WriteReport. poses: (frames, n, 7) relative to rest; a part whose poses are
+    all its rest pose gets no keys."""
+    empty, objects = prepared.empty, prepared.objects
+    hand = np.array([is_hand(ob) for ob in objects])
+    kept = [n for n, ob in enumerate(objects) if hand[n] and not ob.get(LOCKED) and MARK in ob]
+    State.no_return = True                                          # from here on Esc would leave half a result
+    for n in np.flatnonzero(hand):
+        objects[n][LOCKED] = True
+    clear(empty, [ob for n, ob in enumerate(objects) if not hand[n]])
+    step = (poses[1:] != poses[:-1]).any(-1)                        # (frames - 1, n)
+    stands = (poses == rest_pose(prepared, poses.dtype)).all((0, 2))
+    numbers = np.flatnonzero(~hand & ~stands)
+    report = WriteReport(len(numbers), kept, np.flatnonzero(hand).tolist())
+    if not len(numbers):
+        return report
+    action = our_action(empty)
+    if action is None:
+        action = bpy.data.actions.new("BB " + empty.name)
+        empty["bb_action"] = action.name
+        action.layers.new("Breakbricks").strips.new(type="KEYFRAME")
+    strip = action.layers[0].strips[0]
+    for at in range(0, len(numbers), 50):
+        some = numbers[at:at + 50]
+        part = replace(prepared, objects=[objects[n] for n in some])
+        channels = own_channels(part, world_of(prepared, poses[:, some], some)).astype(np.float32)
+        for k, number in enumerate(some):
+            moving = np.flatnonzero(step[:, number])
+            a, b = (moving[0], moving[-1] + 1) if len(moving) else (0, 0)
+            _key(objects[number], action, strip, first + a, channels[a:b + 1, k])
+        yield "Writing keyframes", at + len(some), len(numbers)
+    return report
+
+
+def rest_pose(prepared, kind):
+    centre = prepared.shapes.centre @ prepared.to_sim[:3, :3].T + prepared.to_sim[:3, 3]
+    return np.concatenate([centre, np.tile([1.0, 0, 0, 0], (len(centre), 1))], 1).astype(kind)
+
+
+def _key(ob, action, strip, first, channels):
+    scene.remember_rest(ob)
+    extra = scene.delta_rotation(ob, ob[scene.REST]["mode"])
+    ob.rotation_mode, ob.delta_rotation_quaternion = "QUATERNION", extra
+    slot = action.slots.new(id_type="OBJECT", name=ob.name)
+    data = ob.animation_data_create()
+    data.action, data.action_slot = action, slot
+    bag = strip.channelbag(slot, ensure=True)
+    count = len(channels)
+    values = np.empty((count, 2), np.float32)
+    values[:, 0] = np.arange(first, first + count)
+    linear = np.ones(count, np.int32)                               # BEZT_IPO_LIN
+    for column, (path, index) in enumerate(CHANNELS):
+        curve = bag.fcurves.new(path, index=index)
+        values[:, 1] = channels[:, column]
+        curve.keyframe_points.add(count)
+        curve.keyframe_points.foreach_set("co", values.reshape(-1))
+        curve.keyframe_points.foreach_set("interpolation", linear)
+        curve.update()
+    ob.location, ob.rotation_quaternion = channels[0, :3], Quaternion(channels[0, 3:])
+    ob[MARK] = fingerprint(ob)
+
+
+# -- the raw simulation and its repair ------------------------------------------------------------------------------
+def keep_raw_info(prepared, first):
+    """What the raw poses belong to: the sim space they were made in"""
+    with open(os.path.join(prepared.folder, "raw.json"), "w", encoding="utf-8") as handle:
+        json.dump({"empty": prepared.empty_world.tolist(), "to_sim": prepared.to_sim.tolist(),
+                   "first": first}, handle)
+
+
+def load_raw(prepared):
+    """(prepared with the model where it was when the simulation ran, poses, first frame). The keys are the parts'
+    own, below the Empty: where the Empty stands now does not matter to them."""
+    try:
+        poses, first = simulate.load_raw(os.path.join(prepared.folder, "raw.npz"))
+        with open(os.path.join(prepared.folder, "raw.json"), encoding="utf-8") as handle:
+            info = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise UserError("There is no simulation yet: press Simulate") from error
+    then = np.array(info["empty"])
+    return replace(prepared, empty_world=then, to_sim=np.array(info["to_sim"]),
+                   rest_world=then @ np.linalg.solve(prepared.empty_world, prepared.rest_world)), poses, first
+
+
+def repair_settings(settings):
+    return repair.RepairSettings(still_mm=settings.still_mm, rest_mm=settings.rest_mm, slide=settings.slide)
+
+
+def apply_repair(prepared):
+    """Generator that returns a WriteReport: the raw poses, repaired as set, onto the parts"""
+    then, poses, first = load_raw(prepared)
+    yield "Repairing", 0, 1
+    fixed = repair.repair(poses, rest_pose(then, poses.dtype), prepared.shapes.radius,
+                          repair_settings(prepared.empty.breakbricks))
+    return (yield from _write_then(then, fixed, first))
+
+
+def _write_then(then, poses, first):
+    report = yield from write(then, poses, first)
+    settings = then.empty.breakbricks
+    settings.result = f"{report.written} parts move, {len(report.locked)} locked"
+    return report
+
+
+def restore(empty, hand=False):
+    """Original transforms back, our keys gone; parts of the hand layer only if hand is set. Returns how many"""
+    parts = [ob for ob in empty.children if scene.ORDINAL in ob and (hand or not is_hand(ob))]
+    touched = [ob for ob in parts if scene.REST in ob or scene.animated(ob)]
+    for ob in touched:
+        if hand and scene.animated(ob) and ob.animation_data.action != our_action(empty):
+            if scene.REST not in ob:
+                continue                        # never ours: its animation is not ours to delete
+            ob.animation_data_clear()
+        if LOCKED in ob:
+            del ob[LOCKED]
+    clear(empty, touched)
+    for ob in touched:
+        if scene.REST in ob:
+            del ob[scene.REST]
+    empty.breakbricks.result = ""
+    return len(touched)
