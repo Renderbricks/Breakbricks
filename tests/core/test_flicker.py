@@ -51,6 +51,12 @@ def test_a_chunk_is_smoothed_alike():
     assert (F.smooth(bent, record(bent, fixed=[1]))[:, 1] == bent[:, 1]).all()
 
 
+def test_a_resting_part_of_a_shaking_chunk_stays_bit_for_bit():
+    p = tracks(SHAKY, np.full(11, 7.1)).astype(np.float32)
+    p[:, 1, 3:] = np.array([0.3, 0.5, 0.1, 0.8], np.float32) / np.float32(np.sqrt(0.99))
+    assert (F.smooth(p, record(p))[:, 1] == p[:, 1]).all()
+
+
 def test_what_stands_and_the_last_frame_stay():
     p = tracks(SHAKY)
     r = record(p)

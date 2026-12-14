@@ -4,12 +4,14 @@ import os
 import time
 
 import bpy
+import measure
 import numpy as np
 from shot import ball
 from test_bake import channels, worlds
 
 from breakbricks.bbcore import poses as P
 from breakbricks.bbcore import simulate
+from breakbricks.bbcore.flicker import FLICKER_MM
 from breakbricks.bl import bake, scene
 
 # twice what _CLAUDE_/runs/261214_s02_real_model case C (19 s preparing, 5.3 s simulating) and 261214_s06_output needed
@@ -84,3 +86,32 @@ def test_acceptance(raw, zmbx):
           f"biggest {int(sizes.max())}, frames {first} to {preview['last']}, floating {floating}, "
           f"lowest {low.min() - ground:.2f} mm, raw still moving {int((travel[-48:].max(0) > 0.2).sum())}")
     assert seconds < LIMIT_S
+
+
+def test_calm_and_nothing_stuck_whatever_the_way(case):
+    """Four slightly different ways of the ball, because a single run says little. Measured 14.12.2026 over eight ways:
+    no flicker, 1 pair of strangers, 123 parts moved, 17 s; 0.1.0 had 523 flickering part-frames and 22 pairs"""
+    control = ball(case)
+    bpy.context.scene.frame_end = 250
+    curves = bake.curves_of(control)
+    keys = [[key.co.y for key in curve.keyframe_points] for curve in curves]
+    rows = []
+    for seed in range(4):
+        shift = np.random.default_rng(seed).uniform(-0.6, 0.6, 3) / 1000 if seed else np.zeros(3)
+        for curve in curves:
+            for key, value in zip(curve.keyframe_points, keys[curve.array_index], strict=True):
+                key.co.y = value + shift[curve.array_index]
+            curve.update()
+        case.activate(case.empty)
+        start = time.time()
+        assert bpy.ops.breakbricks.simulate() == {"FINISHED"}
+        seconds = time.time() - start
+        prepared, world = scene.load(case.empty), worlds(case, range(1, 251))
+        shaking = measure.flicker_steps(world, case.parts, prepared.mm) > FLICKER_MM
+        moved = np.linalg.norm(world[-1, :, :3, 3] - world[0, :, :3, 3], axis=1) * prepared.mm > 15
+        rows.append((shaking.sum(), shaking[73:].sum(), len(measure.stranger_overlaps(case, prepared, world)),
+                     moved.sum(), seconds))
+        print(f"\nWAY {seed}: flicker {rows[-1][0]}, strangers {rows[-1][2]}, moved {rows[-1][3]}, {seconds:.1f} s")
+    flickers, late, strangers, moved, seconds = np.mean(rows, 0)
+    assert flickers <= 15 and late == 0 and strangers <= 3 and moved >= 110
+    assert min(row[-1] for row in rows) < 20                # the fastest one: the computer may have other work to do

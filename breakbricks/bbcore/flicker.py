@@ -42,8 +42,9 @@ def _average(poses):
 
     def along(q):
         return np.where((q * b[..., 3:]).sum(-1, keepdims=True) < 0, -q, q)
-    return np.concatenate([(a[..., :3] + 2 * b[..., :3] + c[..., :3]) / 4,
-                           P.unit(along(a[..., 3:]) + 2 * b[..., 3:] + along(c[..., 3:]))], -1)
+    out = np.concatenate([(a[..., :3] + 2 * b[..., :3] + c[..., :3]) / 4,
+                          P.unit(along(a[..., 3:]) + 2 * b[..., 3:] + along(c[..., 3:]))], -1)
+    return np.where(((a == b) & (b == c)).all(-1, keepdims=True), b, out)       # what rests stays, bit for bit
 
 
 def smooth(poses, record, rounds=ROUNDS, least=SMOOTH_MM):

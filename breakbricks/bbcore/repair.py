@@ -133,7 +133,8 @@ def _stop(track, raw, v, radius, s):
 def repair(poses, rest, radius, s, record=None):
     """A new array (frames, n, 7). rest: (n, 7) the poses of the unbroken model, radius: (n,) mm, record:
     flicker.Record; without it flicker stays"""
-    if s.smooth and record is not None:
+    smooth = s.smooth and record is not None
+    if smooth:
         poses = flicker.smooth(poses, record)
     out = poses.copy()
     last = len(poses) - 1
@@ -151,4 +152,6 @@ def repair(poses, rest, radius, s, record=None):
             _hurry(track, raw, v[:, i], *runs[-1], radius[i], s)
         elif not runs or runs[-1][1] != last:
             _stop(track, raw, v[:, i], radius[i], s)
+    if smooth:                  # settling onto the pose of a rest can turn a part back twice, too
+        out = flicker.smooth(out, record)
     return out

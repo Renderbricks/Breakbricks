@@ -7,7 +7,6 @@ import json
 import os
 import uuid
 from dataclasses import dataclass, replace
-from itertools import product
 
 import bpy
 import numpy as np
@@ -228,11 +227,11 @@ def repair_settings(settings):
 
 def record(then, raw):
     """flicker.Record of a simulation. then: as load_raw gives it"""
-    s = then.shapes
-    low, high = s.box_min - s.centre, s.box_max - s.centre
-    corners = np.stack([np.where(pick, high, low) for pick in product((False, True), repeat=3)], 1)
+    to_sim = np.diag([then.mm, then.mm, then.mm, 1.0])
+    box = np.array([[[*corner, 1.0] for corner in ob.bound_box] for ob in then.objects])        # its own, not the model's
+    corners = np.einsum("pij,pcj->pci", to_sim @ then.rest_world, box)[..., :3] - rest_pose(then, float)[:, None, :3]
     labels, dynamic = chunks.per_frame(raw.plan, raw.frame_start, len(raw.poses))
-    return flicker.Record(labels, dynamic, corners @ then.to_sim[:3, :3].T, np.array([is_hand(ob) for ob in then.objects]))
+    return flicker.Record(labels, dynamic, corners, np.array([is_hand(ob) for ob in then.objects]))
 
 
 def apply_repair(prepared):
