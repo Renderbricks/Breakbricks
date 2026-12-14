@@ -15,12 +15,12 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, zip: linux_x64, file: linux-x64.tar.xz}
-          - {os: macos-14, zip: macos_arm64, file: macos-arm64.dmg}
+          - {os: macos-latest, zip: macos_arm64, file: macos-arm64.dmg}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults: {run: {shell: bash}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Blender
         run: |
           curl -fsSL -o blender.pkg "https://download.blender.org/release/Blender${BLENDER%.*}/blender-${BLENDER}-${{ matrix.file }}"
