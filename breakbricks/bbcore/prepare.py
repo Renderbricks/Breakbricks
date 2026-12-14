@@ -3,6 +3,7 @@ Runs as a child process: python -m bbcore.prepare <request> <folder> <progress>.
 import json
 import os
 import sys
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -11,6 +12,7 @@ from . import _vendor, child
 from . import model as M
 from . import net as N
 from . import points as T
+from .constants import FORMAT
 
 DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 MOVED_MM, MOVED_AXIS = 0.5, 0.02    # farther from the file's place, or an axis turned more (about 1 degree): moved
@@ -88,13 +90,16 @@ def prepare(path, world, ordinal, by_name, report):
         if not report(1000 * share, 1000):
             raise child.Cancelled
 
+    start = time.time()
     shapes = M.shapes_of(model, engine, tell)
+    print(f"collision shapes: {time.time() - start:.1f} s")
     alone = np.ones(model.n, bool)
     alone[found.pairs.reshape(-1)] = False
-    info = {"parts": model.n, "with_data": int((found.reason == 0).sum()), "loose": np.flatnonzero(alone).tolist(),
+    info = {"format": FORMAT, "parts": model.n, "with_data": int((found.reason == 0).sum()), "loose": np.flatnonzero(alone).tolist(),
             "fastened": len(whole.pairs) - len(found.pairs), "connections": len(found.pairs),
             "groups": int(N.components(whole.n_parts, whole.pairs).max()) + 1,
-            "moved": np.flatnonzero(place.moved).tolist(), "overlaps": shapes.left,
+            "moved": np.flatnonzero(place.moved).tolist(), "pieces": len(shapes.piece_part),
+            "studs": len(shapes.stud), "nested": len(shapes.nested), "blind": shapes.blind,
             "model_to_world": place.model_to_world.tolist(), "mm_per_unit": place.mm_per_unit,
             "file": name, **zmbx.fingerprint(path)}
     return whole, shapes, info

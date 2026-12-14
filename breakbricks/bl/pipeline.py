@@ -1,5 +1,6 @@
 """From the settings and the sampled scene to the break frames and the simulation job."""
 import json
+from dataclasses import replace
 
 import numpy as np
 
@@ -47,9 +48,7 @@ def entries(prepared):
 
 def lowest(prepared):
     """(n,) the lowest point of every part in sim space, mm"""
-    up = prepared.shapes.outer_points @ prepared.to_sim[2, :3]
-    least = np.minimum.reduceat(up, prepared.shapes.outer_first[:-1])
-    return least + prepared.shapes.centre @ prepared.to_sim[2, :3] + prepared.to_sim[2, 3]
+    return prepared.shapes.lowest(prepared.to_sim)
 
 
 def overrides(empty):
@@ -107,15 +106,15 @@ def plan(context, prepared, sampled, first, last):
 
 def job(context, prepared, sampled, first, last):
     """simulate.Setup"""
-    settings, scene = prepared.empty.breakbricks, context.scene
-    shapes, outer, rest = prepared.shapes.placed(prepared.to_sim)
+    settings, scene, s = prepared.empty.breakbricks, context.scene, prepared.shapes
+    pieces, studs, rest = s.placed(prepared.to_sim)
     colliders = list(sampled.colliders)
     if settings.floor:
         pose = np.array([[rest[:, 0].mean(), rest[:, 1].mean(), lowest(prepared).min() - SLAB_MM, 1, 0, 0, 0]])
         colliders.append(simulate.Collider(("BOX", np.array([FLOOR_MM, FLOOR_MM, SLAB_MM])), pose))
     return simulate.Setup(first, last, scene.render.fps / scene.render.fps_base, settings.substeps,
-                          settings.scale_feel ** -0.5, np.array([0.0, 0.0, -9810.0]), settings.friction, rest, shapes, outer,
-                          prepared.shapes.mass, colliders, sampled.driven)
+                          settings.scale_feel ** -0.5, np.array([0.0, 0.0, -9810.0]), settings.friction, rest, pieces,
+                          studs, s.nested, s.colour, s.cover, rest, s.mass, colliders, sampled.driven)
 
 
 def engine_settings():
@@ -130,5 +129,5 @@ def rest_check(setup, breaks, raw, last):
     driven = {part: np.repeat(path[-1:], frames, 0) for part, path in setup.driven.items()}
     held = breaks.anchored & (breaks.anchor_until > setup.frame_end)
     end = bonds.known(len(held), breaks.pairs, np.where(raw.opened_at < NEVER, FROM_START, NEVER), held)
-    return simulate.Setup(1, frames, setup.fps, setup.substeps, 1.0, setup.gravity, setup.friction,
-                          np.asarray(last, float), setup.shapes, setup.outer, setup.mass, colliders, driven), end
+    return replace(setup, frame_start=1, frame_end=frames, time_scale=1.0, rest=np.asarray(last, float),
+                   colliders=colliders, driven=driven), end

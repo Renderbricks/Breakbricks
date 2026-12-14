@@ -46,8 +46,19 @@ def test_model_space_puts_shapes_on_the_objects(case):
     for number in (0, 50, 120, 253):
         ob = p.objects[number]
         world = np.array([ob.matrix_world @ v.co for v in ob.data.vertices]) * p.mm
-        points = p.shapes.points_of(number) @ p.to_sim[:3, :3].T + p.to_sim[:3, 3]
+        points = (np.concatenate(p.shapes.pieces(number)) + p.shapes.centre[number]) @ p.to_sim[:3, :3].T + p.to_sim[:3, 3]
         assert (points.min(0) > world.min(0) - 0.1).all() and (points.max(0) < world.max(0) + 0.1).all()
+
+
+def test_data_of_an_older_version_asks_for_prepare(case):
+    path = os.path.join(case.files, "model.json")
+    with open(path, encoding="utf-8") as handle:
+        info = json.load(handle)
+    del info["format"]
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(info, handle)
+    assert "older Breakbricks: press Prepare" in refused(bpy.ops.breakbricks.preview)
+    assert bpy.ops.breakbricks.restore() == {"FINISHED"}
 
 
 def test_moved_rotated_scaled_model_gives_the_same_net(raw, zmbx, case, prepared_file):

@@ -1,10 +1,6 @@
-"""Collision shapes: one convex hull per part, in millimetres.
-
-A part's body without its studs (they sit inside the part above), a little smaller than the part. Concave parts overlap
-their neighbours as hulls; such a pair would be pushed apart the moment its connection opens. separate() therefore cuts
-both at the plane between them, where the cut costs the least, so nothing overlaps in the rest pose (measured on the
-Galaxy Explorer, _CLAUDE_/runs/261214_s02_real_model: released without gravity nothing moves; uncut, all parts flew
-off)."""
+"""Questions about convex shapes, in millimetres: a part's body without its studs, drawing a shape together by the gap
+that lets walls stand and break cleanly, cutting it at a plane, and how much two parts touch. How a part becomes the
+pieces that collide is in pieces.py."""
 import numpy as np
 
 GAP = 0.05                  # mm, every side: the value that let walls stand and break cleanly (261213_bullet_jitter)
@@ -62,45 +58,6 @@ def clip(points, normal, at, thin=0.15):
     u = np.cross(normal, np.eye(3)[np.argmin(np.abs(normal))])
     u /= np.linalg.norm(u)
     return np.concatenate([keep, cut[_outline(np.stack([cut @ u, cut @ np.cross(normal, u)], 1))]])
-
-
-def separate(hulls, contacts, hull, gap=0.02, rounds=4, progress=None):
-    """Cut overlapping neighbours apart. contacts(hulls, reach) -> (pairs, depth, normal); hull(points) -> (points,
-    planes). Returns the new list, the cuts [(i, j, depth)] and how many pairs still overlap"""
-    out, cuts, planes = list(hulls), [], {}
-
-    def normals(i):
-        if i not in planes:
-            planes[i] = np.unique(np.round(hull(out[i])[1][:, :3], 3), axis=0)
-        return planes[i]
-
-    left = 0
-    for turn in range(rounds):
-        pairs, depth, normal = contacts(out, 0.0)
-        bad = np.flatnonzero(depth > gap)
-        left = len(bad)
-        if not left:
-            break
-        for count, k in enumerate(bad[np.argsort(-depth[bad], kind="stable")]):
-            if progress and count % 50 == 0 and progress((turn + count / left) / rounds) is False:
-                return out, cuts, left
-            i, j = pairs[k].tolist()
-            directions = np.concatenate([normal[k][None], normals(i), -normals(j)])
-            a, b = out[i] @ directions.T, out[j] @ directions.T
-            over = a.max(0) - b.min(0)
-            if over.min() <= 0:
-                continue                            # an earlier cut already parted them
-            best = int(np.argmin(over / np.minimum(np.ptp(a, axis=0), np.ptp(b, axis=0))))
-            n = directions[best] / np.linalg.norm(directions[best])
-            middle = ((out[i] @ n).max() + (out[j] @ n).min()) / 2
-            for part, new in ((i, clip(out[i], n, middle - gap / 2)), (j, clip(out[j], -n, -middle - gap / 2))):
-                if new is not None and new is not out[part]:
-                    out[part] = new
-                    planes.pop(part, None)
-            cuts.append((i, j, float(over[best])))
-    else:
-        left = int((contacts(out, 0.0)[1] > gap).sum())
-    return out, cuts, left
 
 
 def touch_score(vertices, planes, pairs, reach):

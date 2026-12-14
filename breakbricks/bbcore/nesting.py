@@ -6,6 +6,8 @@ groups, and leave out the colours of their partners (colour, masks). Two strange
 but only while one of them still sits in its partner; colour() keeps such pairs few and blind() counts them."""
 import numpy as np
 
+from . import poses as P
+
 NESTED = 0.1                # mm two parts reach into each other at least: less lies within the gap of their pieces
 COLOURS = 30
 PLAIN, OBSTACLE, _COLOUR = 0, 1, 2      # bits: a part without partner, an obstacle, the first colour
@@ -123,3 +125,79 @@ def apart(corners_a, planes_a, corners_b, planes_b, tol=0.05):
                     or (ca @ pb[:, :3].T + pb[:, 3]).min(0).max() >= -tol):
                 return False
     return True
+
+
+class Nest:
+    """What still sits in what during a run. look() is asked once per frame"""
+    MOVED_MM, MOVED_TURN = 0.05, 2e-3       # less: a pair is as it was and nothing has to be worked out
+    DEEP = 0.03                             # mm: a stud with no point deeper in the other part is free
+
+    def __init__(self, corners, planes, studs, nested, colour, cover, whole):
+        """corners, planes: per part its pieces, in the part's frame; studs: per part (s, 6); nested, colour, cover: as
+        above; whole: (n, 7) poses in which they were found"""
+        self._corners, self._planes, self._studs, self._colour = corners, planes, studs, np.asarray(colour)
+        self.covered = [np.zeros(len(s), np.int64) for s in studs]      # by how many parts
+        under = {}
+        for part, stud, other in np.asarray(cover).tolist():
+            under.setdefault((part, other), []).append(stud)
+            self.covered[part][stud] += 1
+        self._under = list(under.values())
+        self._covers = np.array(list(under), np.int64).reshape(-1, 2)
+        self._nested = np.asarray(nested, np.int64).reshape(-1, 2)
+        self._whole = [P.relative(whole[pairs[:, 0]], whole[pairs[:, 1]]) for pairs in (self._covers, self._nested)]
+        self.member, self.see = masks(self._colour, self._nested)
+
+    def look(self, pose):
+        """([(part, stud)] that came free, [part] whose member and see changed) with the parts at these poses"""
+        free, changed = [], set()
+        if len(self._covers):
+            now, moved = self._moved(self._covers, self._whole[0], pose)
+            keep = np.ones(len(self._covers), bool)
+            for k in moved:
+                part, other = self._covers[k].tolist()
+                still = [s for s in self._under[k] if self._sits(self._studs[part][s], now[k], other)]
+                for s in set(self._under[k]) - set(still):
+                    self.covered[part][s] -= 1
+                    if not self.covered[part][s]:
+                        free.append((part, s))
+                self._under[k], keep[k] = still, bool(still)
+            self._covers, self._whole[0] = self._covers[keep], self._whole[0][keep]
+            self._under = [u for u, k in zip(self._under, keep, strict=True) if k]
+        if len(self._nested):
+            now, moved = self._moved(self._nested, self._whole[1], pose)
+            keep = np.ones(len(self._nested), bool)
+            for k in moved:
+                a, b = self._nested[k].tolist()
+                if self._apart(a, b, now[k]):
+                    keep[k] = False
+                    changed |= {a, b}
+            if changed:
+                self._nested, self._whole[1] = self._nested[keep], self._whole[1][keep]
+                self.member, self.see = masks(self._colour, self._nested)
+        return sorted(free), sorted(changed)
+
+    def _moved(self, pairs, was, pose):
+        now = P.relative(pose[pairs[:, 0]], pose[pairs[:, 1]])
+        turn = P.multiply(P.conjugate(was[:, 3:]), now[:, 3:])[:, 1:]
+        off = (np.abs(now[:, :3] - was[:, :3]).max(1) > self.MOVED_MM) | (np.abs(turn).max(1) > self.MOVED_TURN)
+        return now, np.flatnonzero(off).tolist()
+
+    def _sits(self, stud, other_pose, other):
+        """Whether the stud is in a piece of the part that stands at other_pose in the stud's part"""
+        ring = stud_points(stud, STUD_RING)
+        ring = P.rotate(P.conjugate(other_pose[None, 3:]), ring - other_pose[:3])
+        return any((ring @ p[:, :3].T + p[:, 3] <= -self.DEEP).all(1).any() for p in self._planes[other])
+
+    def _apart(self, a, b, b_pose):
+        turn, at = P.matrices(b_pose)[:3, :3], b_pose[:3]
+        corners = [c @ turn.T + at for c in self._corners[b]]
+        planes = [np.c_[p[:, :3] @ turn.T, p[:, 3] - p[:, :3] @ turn.T @ at] for p in self._planes[b]]
+        return apart(self._corners[a], self._planes[a], corners, planes)
+
+
+def stud_pose(stud):
+    """(7,) where STUD_HULL has to be put"""
+    place = np.eye(4)
+    place[:3, :3] = stud_points(np.r_[0, 0, 0, np.asarray(stud, float)[3:]], np.eye(3)).T
+    place[:3, 3] = np.asarray(stud, float)[:3]
+    return P.from_matrices(place)

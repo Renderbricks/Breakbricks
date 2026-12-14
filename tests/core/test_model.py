@@ -50,18 +50,17 @@ def test_every_geometry_has_its_triangles(galaxy):
     assert len(galaxy.faces) == len(galaxy.studs) == len(galaxy.bodies)
 
 
+@pytest.fixture(scope="module")
+def shaped(galaxy):
+    from bbcore import engine_rapier as engine
+    return model.shapes_of(galaxy, engine)
+
+
 @pytest.mark.models
 @pytest.mark.engine
-def test_shapes_do_not_overlap_and_loose_parts_are_fastened(galaxy):
+def test_loose_parts_are_fastened(galaxy):
     from bbcore import engine_rapier as engine
     found = net.build(galaxy.scene, galaxy.parts, galaxy.table, vendor.load("ldraw_snap").fits)
-    s = model.shapes_of(galaxy, engine)
-    assert s.left == 0 and (engine.contacts([s.points_of(i) for i in range(s.n)], 0.0)[1] <= 0.021).all()
-    assert (s.mass > 0).all() and (s.radius > 0).all()
-    brick = galaxy.names.index("3001.json")
-    size = np.ptp(s.outer(brick), axis=0)
-    assert np.allclose(np.sort(size), [11.5, 15.9, 31.9], atol=0.05)    # the whole brick: 9.6 + stud 1.8 + logo 0.1
-    assert 2.0 < s.mass[brick] < 2.4                        # a 2x4 brick weighs 2.18 to 2.3 g
     whole = model.fasten_loose(galaxy, found, engine)
     assert net.components(whole.n_parts, whole.pairs).max() == 0
     helmet, head = galaxy.names.index("3842v1.json"), galaxy.names.index("3626v3uv.json")
@@ -71,24 +70,66 @@ def test_shapes_do_not_overlap_and_loose_parts_are_fastened(galaxy):
 
 @pytest.mark.models
 @pytest.mark.engine
-def test_shapes_survive_the_file(galaxy, tmp_path):
+def test_parts_are_pieces_that_follow_their_form(galaxy, shaped):
     from bbcore import engine_rapier as engine
-    s = model.shapes_of(galaxy, engine)
-    model.save_shapes(s, tmp_path / "s.npz")
-    t = model.load_shapes(tmp_path / "s.npz")
-    assert t.n == s.n and t.left == s.left
-    for name in ("points", "first", "outer_points", "outer_first", "centre", "mass", "radius", "box_min", "box_max"):
-        assert (getattr(s, name) == getattr(t, name)).all()
+    s, brick, angle = shaped, galaxy.names.index("3001.json"), galaxy.names.index("3956.json")
+    assert s.n == 254 and np.unique(s.piece_part).tolist() == list(range(254))
+    assert len(s.pieces(brick)) == 1 and len(s.pieces(brick)[0]) == 8 and len(s.pieces(angle)) > 1
+    assert np.allclose(np.sort(np.ptp(s.pieces(brick)[0], axis=0)), [9.5, 15.8, 31.8], atol=0.05)
+    round_one = engine.hull(galaxy.bodies[galaxy.geometry[151]])[0]         # 3062, 72 corners
+    assert len(s.pieces(151)) == 1 and len(s.pieces(151)[0]) < 0.7 * len(round_one)
+    assert (s.mass > 0).all() and (s.radius > 0).all() and 2.0 < s.mass[brick] < 2.4
+
+
+@pytest.mark.models
+@pytest.mark.engine
+def test_gap_and_coarsening_cost_little(galaxy):
+    from bbcore import engine_rapier as engine
+    from bbcore import pieces
+    for body, (vertices, faces) in list(zip(galaxy.bodies, galaxy.faces, strict=True))[::4]:
+        before = pieces.decompose(body, vertices, faces, engine)
+        after = pieces.pieces_of(body, vertices, faces, engine)
+        kept = sum(map(engine.volume, after)) / sum(map(engine.volume, before))
+        assert len(after) == len(before) and kept > 0.88, kept      # 0.90 a bar, the thinnest part there is
+
+
+@pytest.mark.models
+@pytest.mark.engine
+def test_what_covers_and_what_sits_in_what(galaxy, shaped):
+    s = shaped
+    assert [81, 82] in s.nested.tolist()                            # the wing plates 3933 reach into each other
+    assert s.blind == 0 and (s.colour[np.unique(s.nested)] >= 0).all()
+    covered = {(part, stud) for part, stud, _ in s.cover.tolist()}
+    assert 0 < len(covered) < len(s.stud)
+    for part, stud, other in s.cover.tolist():
+        assert stud < len(s.studs(part)) and other != part
+    # measured 14.12.2026: 324 pieces, 1,852 studs, 1,257 of them covered, 42 pairs
+    for number, then in ((len(s.piece_part), 324), (len(s.stud), 1852), (len(covered), 1257), (len(s.nested), 42)):
+        assert number == pytest.approx(then, rel=0.1)
+
+
+@pytest.mark.models
+@pytest.mark.engine
+def test_shapes_survive_the_file(shaped, tmp_path):
+    model.save_shapes(shaped, tmp_path / "s.npz")
+    back = model.load_shapes(tmp_path / "s.npz")
+    for name, value in vars(shaped).items():
+        other = getattr(back, name)
+        assert np.array_equal(other, value) and np.asarray(other).dtype == np.asarray(value).dtype, name
 
 
 def test_shapes_go_into_sim_space():
     """Model space is Y up; in sim space the corners stand where the matrix puts them, the rest rotation is none"""
     corners = np.array([[0, 0, 0], [4, 0, 0], [0, 2, 0], [0, 0, 1]], float)
-    s = model.Shapes((corners - 1).astype(np.float32), np.array([0, 4]), (2 * corners - 1).astype(np.float32),
-                     np.array([0, 4]), np.ones((1, 3)), np.ones(1), np.ones(1), corners.min(0)[None],
-                     corners.max(0)[None], 0)
+    s = model.Shapes(
+        np.concatenate([corners - 1, 2 * corners - 1]).astype(np.float32), np.array([0, 4, 8]), np.array([0, 0]),
+        np.array([[1, 1, -1, 0, 1, 0]], np.float32), np.array([0]), np.empty((0, 3), int), np.empty((0, 2), int),
+        np.array([-1]), 0, np.empty((0, 3)), np.array([0, 0]), np.ones((1, 3)), np.ones(1), np.ones(1),
+        corners.min(0)[None], corners.max(0)[None])
     to_sim = np.array([[1, 0, 0, 10], [0, 0, -1, 20], [0, 1, 0, 30], [0, 0, 0, 1]], float)
-    shapes, outer, rest = s.placed(to_sim)
-    assert rest.tolist() == [[11, 19, 31, 1, 0, 0, 0]] and shapes[0][0] == "HULL"
-    assert np.allclose(shapes[0][1] + rest[0, :3], corners @ to_sim[:3, :3].T + to_sim[:3, 3])
-    assert np.allclose(outer[0][1] + rest[0, :3], 2 * corners @ to_sim[:3, :3].T + to_sim[:3, 3])
+    parts, studs, rest = s.placed(to_sim)
+    assert rest.tolist() == [[11, 19, 31, 1, 0, 0, 0]] and len(parts[0]) == 2
+    for piece, size in zip(parts[0], (1, 2), strict=True):
+        assert np.allclose(piece + rest[0, :3], size * corners @ to_sim[:3, :3].T + to_sim[:3, 3])
+    assert np.allclose(studs[0], [[1, 1, 1, 0, 0, 1]])              # up is up
+    assert s.lowest(to_sim).tolist() == pytest.approx([30 - 0.05])

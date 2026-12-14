@@ -75,8 +75,9 @@ def work(context, empty):
     settings.zmbx_path = bpy.path.relpath(path) if _same_drive(path) else path
     settings.zmbx_found = json.dumps([settings.zmbx_path, path])
     others = sum(ob.type == "MESH" for ob in empty.children) - len(objects)
-    settings.summary = json.dumps({**{k: info[k] for k in ("parts", "with_data", "fastened", "connections", "groups")},
-                                   "loose": len(info["loose"]), "moved": len(info["moved"]), "left_out": others})
+    same = ("format", "parts", "with_data", "fastened", "connections", "groups")
+    settings.summary = json.dumps({**{name: info[name] for name in same}, "loose": len(info["loose"]), "moved": len(info["moved"]),
+                                   "left_out": others})
     settings.preview = settings.result = ""
 
 

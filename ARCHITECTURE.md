@@ -43,9 +43,10 @@ All files lie in `//breakbricks/<model>/` beside the .blend. Only settings and h
 
 ## Decisions worth knowing
 
-- **Two hulls per part.** Against other parts: the body without studs, slightly smaller, and cut apart from its
-  neighbours in the rest pose – otherwise opening a connection would throw the parts. Against floor and obstacles: the whole
-  part with its studs, so that nothing sinks in.
+- **One set of shapes: pieces and studs.** A part is a few convex pieces that follow its visible form, each 0.05 mm
+  smaller on every side (`bbcore/pieces.py`), and meets parts, floor and obstacles with them. A stud is solid once
+  nothing covers it, and parts that reach into each other in the model meet once they have come apart
+  (`bbcore/nesting.py`). One hull per part, cut off from its neighbours, let parts stick in each other (0.1.0).
 - **No half-space as the floor:** hulls pass through Rapier's; flat obstacles are thick slabs.
 - **Child processes** for both long jobs: Blender stays usable and Esc always works. `bl/job.py` drives them; an operator
   is a generator that runs from a timer, or straight through in background mode. They report through

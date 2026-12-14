@@ -1,9 +1,10 @@
 import json
 import os
+from dataclasses import replace
 
 import numpy as np
 import pytest
-from bbcore import chunks, poses
+from bbcore import chunks, nesting, poses
 from bbcore import simulate as S
 from bbcore.bonds import Bonds, known
 from bbcore.constants import NEVER, EngineSettings
@@ -14,12 +15,18 @@ BRICK = np.array([15.9, 7.9, 4.8])
 FLOOR = S.Collider(("BOX", np.array([2000.0, 2000.0, 500.0])), np.array([[0, 0, -500, 1, 0, 0, 0]], float))
 
 
-def setup(places, half=BRICK, frames=24, colliders=(FLOOR,), gravity=-9810.0, driven=None, substeps=40, outer=None):
+def setup(places, half=BRICK, frames=24, colliders=(FLOOR,), gravity=-9810.0, driven=None, substeps=40,
+          studs=None, nested=(), cover=()):
     n = len(places)
     rest = np.tile([0, 0, 0, 1.0, 0, 0, 0], (n, 1))
     rest[:, :3] = places
+    nested = np.array(nested, np.int32).reshape(-1, 2)
+    colour = nesting.colour(n, nested, {p: [q for q in range(n) if q != p] for p in range(n)})
     return S.Setup(1, frames, 24.0, substeps, 1.0, np.array([0, 0, gravity]), 0.5, rest,
-                   [("HULL", CORNERS * half)] * n, outer, np.full(n, 2.2), list(colliders), dict(driven or {}))
+                   [[(CORNERS * half).astype(np.float32)] for _ in range(n)],
+                   studs or [np.empty((0, 6), np.float32)] * n, nested, colour,
+                   np.array(cover, np.int32).reshape(-1, 3), rest, np.full(n, 2.2), list(colliders),
+                   dict(driven or {}))
 
 
 def simulate(job, breaks, **more):
@@ -76,7 +83,7 @@ def test_split_passes_on_spin():
     engine = RapierEngine(EngineSettings(linear_damping=0, angular_damping=0), np.zeros(3), 1 / 960, 0.5)
     at = np.array([[-20, 0, 0, 1, 0, 0, 0], [20, 0, 0, 1, 0, 0, 0]], float)
     for i in range(2):
-        engine.add_part(i, ("HULL", CORNERS * BRICK / 2), 2.0, at[i])
+        engine.add_part(i, [CORNERS * BRICK / 2], [], 2.0, at[i])
     engine.regroup(np.array([0, 0]), np.array([True, True]))
     engine.set_velocity(0, (0, 0, 0), (0, 0, 10))
     engine.step()
@@ -93,7 +100,7 @@ def test_a_chunk_that_does_not_change_keeps_its_body():
     from bbcore.engine_rapier import RapierEngine
     engine = RapierEngine(EngineSettings(), np.zeros(3), 1 / 960, 0.5)
     for i in range(3):
-        engine.add_part(i, ("HULL", CORNERS * BRICK), 2.0, np.array([100.0 * i, 0, 0, 1, 0, 0, 0]))
+        engine.add_part(i, [CORNERS * BRICK], [], 2.0, np.array([100.0 * i, 0, 0, 1, 0, 0, 0]))
     engine.regroup(np.array([0, 1, 1]), np.ones(3, bool))
     first = engine.body_of(0)
     engine.regroup(np.array([0, 1, 2]), np.ones(3, bool))
@@ -117,7 +124,7 @@ def led(frames, start, step):
 def test_driven_part_pushes_a_free_one():
     job = setup([[-60, 0, 4.8], [0, 0, 4.8]], frames=30, driven={0: led(30, [-60, 0, 4.8], [2, 0, 0])})
     out, _ = simulate(job, plan_of(job, anchored=[0]))
-    assert np.allclose(out[:, 0], job.driven[0].astype(np.float32))
+    assert (out[:, 0] == job.driven[0].astype(np.float32)).all()
     assert out[-1, 1, 0] > 25 and out[-1, 1, 2] < 12
 
 
@@ -157,7 +164,9 @@ def test_job_file_round_trip(tmp_path):
     ball = S.Collider(("BALL", np.array([10.0])), led(30, [-60, 0, 10], [2, 0, 0]))
     mesh = S.Collider(("MESH", (CORNERS, np.array([[0, 1, 2]]))), np.array([[0, 0, 0, 1, 0, 0, 0]], float))
     job = setup([[-60, 0, 4.8], [0, 0, 4.8]], frames=30, colliders=[FLOOR, ball, mesh],
-                driven={0: led(30, [-60, 0, 4.8], [2, 0, 0])})
+                driven={0: led(30, [-60, 0, 4.8], [2, 0, 0])}, studs=[np.empty((0, 6), np.float32), STUDS],
+                nested=[[0, 1]], cover=[[1, 3, 0]])
+    job.pieces[0].append((CORNERS * 3).astype(np.float32))
     plan = plan_of(job, [[0, 1]], [9], [0])
     S.save_job(tmp_path / "job.npz", job, plan, EngineSettings(angular_damping=0.3))
     back, plan2, settings = S.load_job(tmp_path / "job.npz")
@@ -168,10 +177,13 @@ def test_job_file_round_trip(tmp_path):
     assert (back.frame_start, back.frame_end, back.fps, back.substeps) == (1, 30, 24.0, 40)
     assert (back.rest == job.rest).all() and (back.mass == job.mass).all() and (back.driven[0] == job.driven[0]).all()
     assert [c.shape[0] for c in back.colliders] == ["BOX", "BALL", "MESH"]
-    assert (back.colliders[1].poses == ball.poses).all() and (back.shapes[1][1] == job.shapes[1][1]).all()
-    assert back.outer is None
-    S.save_job(tmp_path / "job.npz", S.Setup(**{**vars(job), "outer": job.shapes[::-1]}), plan, EngineSettings())
-    assert (S.load_job(tmp_path / "job.npz")[0].outer[0][1] == job.shapes[1][1]).all()
+    assert (back.colliders[1].poses == ball.poses).all()
+    assert [len(some) for some in back.pieces] == [2, 1]
+    for some, then in zip(back.pieces, job.pieces, strict=True):
+        assert all((a == b).all() and a.dtype == b.dtype for a, b in zip(some, then, strict=True))
+    assert [s.shape for s in back.studs] == [(0, 6), (8, 6)] and (back.studs[1] == STUDS).all()
+    for name in ("nested", "colour", "cover", "whole"):
+        assert (getattr(back, name) == getattr(job, name)).all(), name
     assert (back.colliders[2].shape[1][1] == mesh.shape[1][1]).all()
 
 
@@ -192,32 +204,63 @@ def test_main_cancels_and_reports_errors(tmp_path):
     assert S.main(files) == 1 and not os.path.exists(files[1])
     assert json.load(open(files[2], encoding="utf-8"))["state"] == "cancelled"
     (tmp_path / "cancel").unlink()
-    job.shapes[3] = ("HULL", np.zeros((4, 3)))
+    job.pieces[3] = [np.zeros((4, 3), np.float32)]
     S.save_job(files[0], job, plan_of(job), EngineSettings())
     assert S.main(files) == 2 and not os.path.exists(files[1])
     report = json.load(open(files[2], encoding="utf-8"))
     assert report["state"] == "error" and "3" in report["message"]
 
 
-def test_obstacles_meet_the_whole_part_other_parts_its_body():
-    """Studs sit inside the part above, so parts meet without them; on the floor they must not sink in"""
-    studded = CORNERS * BRICK
-    studded[CORNERS[:, 2] < 0, 2] -= 2                          # studs below: the part lies on its head
-    job = setup([[0, 0, 30], [0, 0, 60]], frames=72, outer=[("HULL", studded)] * 2)
-    out, _ = simulate(job, plan_of(job))
-    assert out[-1, 0, 2] == pytest.approx(6.8, abs=0.1) and out[-1, 1, 2] - out[-1, 0, 2] == pytest.approx(9.6, abs=0.1)
-    ball = S.Collider(("BALL", np.array([10.0])), led(30, [0, 0, -60], [0, 0, 2]))
-    job = setup([[0, 0, 4.8]], frames=30, colliders=[ball], gravity=0, outer=[("HULL", studded)])
-    assert simulate(job, plan_of(job))[0][-1, 0, 2] == pytest.approx(-60 + 58 + 10 + 6.8, abs=0.5)
+STUDS = np.array([[x, y, 4.8, 0, 0, 1] for x in (-12, -4, 4, 12) for y in (-4, 4)], np.float32)
 
 
-def test_a_hand_animated_part_meets_its_neighbours_as_a_part():
-    """Whole shapes of neighbours overlap (a stud in the part above): between parts that must not count"""
-    tall = CORNERS * (BRICK + [0, 0, 2])
-    job = setup([[0, 0, 0], [0, 0, 9.7]], frames=20, colliders=[], gravity=0, outer=[("HULL", tall)] * 2,
-                driven={0: led(20, [0, 0, 0], [0, 0, 0])})
+def test_parts_that_sit_in_each_other_do_not_push():
+    places = [[0, 0, 0], [0, 0, 7.6]]                           # 2 mm into each other
+    for nested, most, least in (([[0, 1]], 1e-3, 0), ([], 99, 1)):
+        job = setup(places, frames=20, colliders=[], gravity=0, nested=nested)
+        out, _ = simulate(job, plan_of(job))
+        way = np.abs(out[-1, :, :3] - job.rest[:, :3]).max()
+        assert least <= way <= most
+
+
+def test_once_apart_they_meet():
+    way = np.r_[np.arange(11), np.arange(9, -1, -1)] * 3.5      # 35 mm away along x and back
+    path = np.tile([0, 0, 0, 1.0, 0, 0, 0], (21, 1))
+    path[:, 0] = way
+    job = setup([[0, 0, 0], [0, 0, 7.6]], frames=21, colliders=[], gravity=0, nested=[[0, 1]], driven={0: path})
     out, _ = simulate(job, plan_of(job, anchored=[0]))
-    assert np.abs(out[-1, 1, :3] - [0, 0, 9.7]).max() < 1e-3
+    assert np.abs(out[10, 1] - job.rest[1]).max() < 1e-3 and np.abs(out[-1, 1, :3] - job.rest[1, :3]).max() > 1
+
+
+def test_a_stud_is_solid_once_nothing_covers_it():
+    none, cover = np.empty((0, 6), np.float32), [[0, k, 1] for k in range(8)]
+    job = setup([[0, 0, 4.8], [0, 0, 14.45]], studs=[STUDS, none], cover=cover)
+    out, _ = simulate(job, plan_of(job, anchored=[0]))
+    assert abs(out[-1, 1, 2] - 14.45) < 0.1                     # B sits on its studs as on nothing
+    path = led(48, [0, 0, 14.45], [20, 0, 0])                   # B goes, C falls on A
+    for studs, height in ((STUDS, 14.4 + 1.75), (none, 14.4)):
+        job = setup([[0, 0, 4.8], [0, 0, 14.45], [0, 0, 150]], frames=48, studs=[studs, none, none],
+                    cover=cover if len(studs) else [], driven={1: path})
+        out, _ = simulate(job, plan_of(job, anchored=[0, 1]))
+        assert out[-1, 2, 2] == pytest.approx(height, abs=0.2)
+
+
+def test_a_part_on_its_head_lies_on_its_studs():
+    below = STUDS * np.array([1, 1, -1, 1, 1, -1], np.float32)
+    job = setup([[0, 0, 30]], frames=72, studs=[below])
+    out, _ = simulate(job, plan_of(job))
+    assert out[-1, 0, 2] == pytest.approx(4.8 + 1.75, abs=0.2)
+
+
+def test_a_run_may_start_with_parts_elsewhere():
+    """The check of the last frame does: what was covered in the model is open there"""
+    none = np.empty((0, 6), np.float32)
+    job = setup([[0, 0, 4.8], [60, 0, 4.8], [0, 0, 20]], frames=48, studs=[STUDS, none, none],
+                cover=[[0, k, 1] for k in range(8)])
+    job.whole[1, :3] = 0, 0, 14.45
+    job = replace(job, rest=job.whole + [[0] * 7, [60, 0, -9.65, 0, 0, 0, 0], [0] * 7])
+    out, _ = simulate(job, plan_of(job, anchored=[0, 1]))
+    assert out[-1, 2, 2] == pytest.approx(14.4 + 1.75, abs=0.2)
 
 
 def test_the_raw_file_carries_the_plan_as_it_happened(tmp_path):

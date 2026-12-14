@@ -35,8 +35,12 @@ class Setup:
     gravity: np.ndarray     # (3,) mm/s2
     friction: float
     rest: np.ndarray        # (n, 7) sim space
-    shapes: list            # per part: engine.Shape in the part's own frame
-    outer: list | None      # per part: the shape that meets obstacles; None: the same
+    pieces: list            # per part: [(k, 3) corners] in the part's own frame
+    studs: list             # per part: (s, 6) foot and unit axis
+    nested: np.ndarray      # (p, 2), colour (n,), cover (c, 3): what sits in what (nesting.py) ...
+    colour: np.ndarray
+    cover: np.ndarray
+    whole: np.ndarray       # (n, 7) ... where the parts stand like this; rest, unless the run starts later
     mass: np.ndarray        # (n,) g
     colliders: list
     driven: dict            # part -> (n_frames, 7): led along its own keys
@@ -61,17 +65,15 @@ def run(setup, bonds, engine, progress=None):
     progress(frames done, n_frames) returning False ends the run: then only the frames done come back."""
     n, frames = len(setup.rest), setup.n_frames
     for part in range(n):
-        if part not in setup.driven:
-            engine.add_part(part, setup.shapes[part], setup.mass[part], setup.rest[part],
-                            setup.outer[part] if setup.outer else None)
-    led = {}                                                    # key -> poses per frame
+        path = setup.driven.get(part)
+        engine.add_part(part, setup.pieces[part], setup.studs[part], setup.mass[part],
+                        setup.rest[part] if path is None else path[0], led=path is not None)
+    engine.nest(setup.nested, setup.colour, setup.cover, setup.whole)
+    led = [(engine.move_part, part, path) for part, path in sorted(setup.driven.items())]
     for key, collider in enumerate(setup.colliders):
         engine.add_collider(key, collider.shape, collider.poses[0], len(collider.poses) > 1)
         if len(collider.poses) > 1:
-            led[key] = collider.poses
-    for key, (part, path) in enumerate(sorted(setup.driven.items()), len(setup.colliders)):
-        engine.add_collider(key, setup.shapes[part], path[0], True, as_part=True)
-        led[key] = path
+            led.append((engine.move_collider, key, collider.poses))
     free = np.array([part for part in range(n) if part not in setup.driven], np.int64)
     out = np.empty((frames, n, 7), np.float32)
     out[:] = setup.rest
@@ -84,15 +86,14 @@ def run(setup, bonds, engine, progress=None):
     moving = dynamic.copy()                                     # has a body that moves now, or had one
     for k in range(frames):
         if k:
-            paths = {key: P.blend(path[k - 1][None], path[k][None], shares) for key, path in led.items()
-                     if (path[k - 1] != path[k]).any()}
+            paths = [(move, key, P.blend(path[k - 1][None], path[k][None], shares)) for move, key, path in led
+                     if (path[k - 1] != path[k]).any()]
             for step in range(setup.substeps):
-                for key, path in paths.items():
-                    engine.move_collider(key, path[step])
+                for move, key, path in paths:
+                    move(key, path[step])
                 engine.step()
-            take = free[moving[free]]
-            if len(take):
-                out[k, take] = engine.part_poses()[take]
+            pose, take = engine.frame_done(), free[moving[free]]
+            out[k, take] = pose[take]
             if bonds.due(setup.frame_start + k):
                 labels, dynamic = bonds.groups(setup.frame_start + k)
                 if k < frames - 1:
@@ -135,12 +136,13 @@ _BREAKS = ("pairs", "frame", "anchored", "anchor_until", "unit", "firm", "yields
 def save_job(path, setup, breaks, settings):
     arrays = {"rest": setup.rest, "mass": setup.mass, "gravity": np.asarray(setup.gravity, float),
               **{"break_" + name: getattr(breaks, name) for name in _BREAKS}}
-    for name, shapes in (("shape", setup.shapes), ("outer", setup.outer or ())):
-        if any(kind != "HULL" for kind, _ in shapes):
-            raise ValueError("parts are hulls")
-        points = [np.asarray(points, float) for _, points in shapes]
-        arrays[name] = np.concatenate(points) if points else np.empty((0, 3))
-        arrays[name + "_first"] = np.r_[0, np.cumsum([len(p) for p in points], dtype=np.int64)]
+    arrays.update(nested=setup.nested, colour=setup.colour, cover=setup.cover, whole=setup.whole)
+    flat = [piece for some in setup.pieces for piece in some]
+    arrays["piece"] = np.concatenate([*flat, np.empty((0, 3), np.float32)])
+    arrays["piece_first"] = np.r_[0, np.cumsum([len(p) for p in flat], dtype=np.int64)]
+    arrays["piece_part"] = np.repeat(np.arange(len(setup.pieces)), [len(some) for some in setup.pieces])
+    arrays["stud"] = np.concatenate([*setup.studs, np.empty((0, 6), np.float32)])
+    arrays["stud_part"] = np.repeat(np.arange(len(setup.studs)), [len(some) for some in setup.studs])
     head = {name: getattr(setup, name) for name in ("frame_start", "frame_end", "fps", "substeps", "time_scale",
                                                     "friction")}
     head.update(format=FORMAT, engine=asdict(settings), hold_n=float(breaks.hold_n))
@@ -156,16 +158,19 @@ def save_job(path, setup, breaks, settings):
 def load_job(path):
     with np.load(path) as data:
         head = _head(data)
-        hulls = []
-        for name in ("shape", "outer"):
-            first, points = data[name + "_first"], data[name]
-            hulls.append([("HULL", points[a:b]) for a, b in zip(first[:-1], first[1:], strict=True)])
+        n = len(data["rest"])
+        first, points, part = data["piece_first"], data["piece"], data["piece_part"].tolist()
+        pieces = [[] for _ in range(n)]
+        for p, a, b in zip(part, first[:-1].tolist(), first[1:].tolist(), strict=True):
+            pieces[p].append(points[a:b])
+        studs = np.split(data["stud"], np.searchsorted(data["stud_part"], np.arange(1, n)))
         colliders = [Collider(_unpack(kind, f"collider_{i}", data), data[f"collider_{i}_poses"])
                      for i, kind in enumerate(head["colliders"])]
         driven = {part: data[f"driven_{part}"] for part in head["driven"]}
         engine = {name: tuple(v) if isinstance(v, list) else v for name, v in head["engine"].items()}
         setup = Setup(head["frame_start"], head["frame_end"], head["fps"], head["substeps"], head["time_scale"],
-                      data["gravity"], head["friction"], data["rest"], hulls[0], hulls[1] or None, data["mass"], colliders, driven)
+                      data["gravity"], head["friction"], data["rest"], pieces, studs,
+                      *(data[name] for name in ("nested", "colour", "cover", "whole", "mass")), colliders, driven)
         breaks = Breaks(*(data["break_" + name] for name in _BREAKS), head["hold_n"])
     return setup, breaks, EngineSettings(**engine)
 

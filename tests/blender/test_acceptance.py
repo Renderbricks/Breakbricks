@@ -65,7 +65,8 @@ def test_acceptance(raw, zmbx):
     ground = prepared.to_sim[2, 3] + (prepared.shapes.box_min @ np.abs(prepared.to_sim[2, :3])).min()
     assert low.min() > ground - 0.5 and np.abs(world[-1, :, :2, 3] - world[0, :, :2, 3]).max() * scale < 2000
     # 6 simulate again after a hand edit: that part stays as it was edited
-    number = int(np.flatnonzero(dynamic[-1])[0])
+    moved = np.abs(world[-1] - world[0]).max((1, 2)) * scale > 1        # a released part may well stay where it is
+    number = int(np.flatnonzero(dynamic[-1] & moved)[0])
     curve = bake.curves_of(case.parts[number])[2]
     curve.keyframe_points[len(curve.keyframe_points) // 2].co.y += 5
     mark = bake.fingerprint(case.parts[number])

@@ -60,14 +60,3 @@ def test_hull_drops_inner_points_and_gives_outward_planes():
     points, planes = engine_rapier.hull(np.concatenate([box((10, 10, 10)), [[5, 5, 5]]]))
     assert len(points) == 8 and (points @ planes[:, :3].T + planes[:, 3] < 1e-3).all()
     assert np.allclose(np.linalg.norm(planes[:, :3], axis=1), 1, atol=1e-5)
-
-
-@pytest.mark.engine
-def test_separate_leaves_no_overlap_and_costs_little():
-    from bbcore import engine_rapier
-    hulls = [box((40, 10, 3.2)), box((40, 10, 3.2), (36, 0, 0)), box((10, 10, 10), (100, 0, 0))]
-    out, cuts, left = shapes.separate(hulls, engine_rapier.contacts, engine_rapier.hull)
-    assert len(cuts) == 1 and left == 0 and out[2] is hulls[2]
-    assert out[0][:, 0].max() < out[1][:, 0].min()                   # cut across the length, not the thin height
-    assert np.ptp(out[0][:, 2]) == pytest.approx(3.2) and out[0][:, 0].max() > 37
-    assert hulls[0][:, 0].max() == 40                               # the input is not touched

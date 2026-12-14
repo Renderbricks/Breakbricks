@@ -121,7 +121,8 @@ def pieces_of(body, vertices, triangles, engine):
 
 
 def surface_samples(pieces, engine, step=2.0):
-    """(q, 3) points on the surface of the pieces, at most step mm from each other along every triangle's edges"""
+    """(q, 3) points on the surface of the pieces, about step mm from each other: a grid on every triangle, then one
+    point per cell of half that size, because long thin triangles get many"""
     out = [np.empty((0, 3))]
     for piece in pieces:
         corner = engine.hull_triangles(piece)
@@ -129,4 +130,5 @@ def surface_samples(pieces, engine, step=2.0):
         for triangle, m in zip(corner, np.maximum(np.ceil(longest / step).astype(int), 1).tolist(), strict=True):
             out.append(_grid(m) @ triangle)
     points = np.concatenate(out)
-    return np.unique(np.round(points, 3), axis=0) if len(points) else points
+    cells = np.round(points / (step / 2)).astype(np.int64)
+    return points[np.sort(np.unique(cells, axis=0, return_index=True)[1])]

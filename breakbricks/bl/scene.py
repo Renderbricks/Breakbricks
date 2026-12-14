@@ -12,6 +12,7 @@ from mathutils import Matrix, Quaternion
 
 from ..bbcore import model as M
 from ..bbcore import net as N
+from ..bbcore.constants import FORMAT
 from .job import UserError
 
 PART_NAME = re.compile(r"^part(\.\d+)?$")           # the importer's names
@@ -126,6 +127,8 @@ def load(empty):
     try:
         with open(os.path.join(folder, "model.json"), encoding="utf-8") as handle:
             info = json.load(handle)
+        if info.get("format") != FORMAT:
+            raise UserError("This model was prepared by an older Breakbricks: press Prepare")
         net, shapes = N.load(os.path.join(folder, "net.npz")), M.load_shapes(os.path.join(folder, "shapes.npz"))
         with np.load(os.path.join(folder, "request.npz")) as data:
             local, then = data["local"], data["empty"]

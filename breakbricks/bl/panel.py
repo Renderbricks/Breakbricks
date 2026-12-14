@@ -4,6 +4,7 @@ import json
 import bpy
 
 from .. import VERSION
+from ..bbcore.constants import FORMAT
 from . import bake, scene
 from .job import State
 
@@ -63,6 +64,8 @@ def _model(box, empty, settings):
         return
     found = json.loads(settings.summary)
     column = box.column(align=True)
+    if found.get("format") != FORMAT:
+        column.label(text="Prepared by an older Breakbricks: press Prepare", icon="ERROR")
     column.label(text=f"{found['parts']} parts, {found['connections']} connections")
     if found["loose"]:
         column.label(text=f"{found['loose']} parts without a known connection")

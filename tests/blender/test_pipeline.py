@@ -154,7 +154,7 @@ def test_dead_engine_process_is_reported(case, monkeypatch):
 
     def broken(*args):
         setup = real(*args)
-        setup.shapes[3] = ("HULL", np.zeros((4, 3)))
+        setup.pieces[3] = [np.zeros((4, 3), np.float32)]
         return setup
     monkeypatch.setattr(pipeline, "job", broken)
     assert "part 3 has no usable collision shape" in refused(bpy.ops.breakbricks.simulate)
