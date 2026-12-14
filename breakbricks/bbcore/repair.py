@@ -1,7 +1,8 @@
 """Take the weaknesses of a simulation out of its poses.
 
-Parts that only tremble sit exactly on their rest pose. A part that has come to rest is held on the pose the
-simulation ended with. The slide just before the rest can be shortened - in time, not in distance: every part still
+Parts that only tremble sit exactly on their rest pose. A part that has come to rest, or trembles without getting
+anywhere, is held on the pose the simulation ended with; what still rolls slowly in the last frames comes to rest
+there. The slide just before the rest can be shortened - in time, not in distance: every part still
 arrives where the simulation left it, because a pile is only stable in the poses that were simulated together
 (measured 14.12.2026: shortening the distance left up to half of the parts floating, _CLAUDE_/runs/261214_s04_repair).
 
@@ -13,6 +14,8 @@ import numpy as np
 from . import poses as P
 
 EASE_MM = 0.5                   # fastest correction per frame while a part settles onto the pose it is held on
+TREMBLE_MM, TREMBLE_STEPS = 2.5, 12     # so long within so little of one pose: the part trembles, it does not move
+END_STEPS = 24                  # a part still rolling slowly at the end gets this many frames to come to rest
 
 
 @dataclass(frozen=True)
@@ -30,10 +33,31 @@ def _calm_runs(calm, least):
     return [(int(a), int(b)) for a, b in zip(edge[::2], edge[1::2], strict=True) if b - a >= least]
 
 
+def calm_steps(poses, radius, s):
+    """(frames - 1, n): steps in which a part does not really move: it is slow, or it trembles on the spot"""
+    calm = P.travel(poses, radius) < s.rest_mm
+    frames, half = len(poses), TREMBLE_STEPS // 2
+    if frames <= TREMBLE_STEPS:
+        return calm
+    who = np.flatnonzero(~calm.all(0))
+    middle = poses[half:frames - half, who]
+    near = np.ones(middle.shape[:2], bool)                  # window around each middle pose
+    for k in range(-half, half + 1):
+        if k:
+            other = poses[half + k:frames - half + k, who]
+            near &= (np.linalg.norm(other[..., :3] - middle[..., :3], axis=-1)
+                     + P.angle(other[..., 3:], middle[..., 3:]) * radius[who]) <= TREMBLE_MM
+    tremble = np.zeros((frames - 1, len(who)), bool)
+    for k in range(TREMBLE_STEPS):
+        tremble[k:k + len(near)] |= near
+    calm[:, who] |= tremble
+    return calm
+
+
 def rest_frame(poses, radius, s):
     """(n,) index of the first frame of the final rest; the number of frames where a part never rests"""
     frames = len(poses)
-    moving = P.travel(poses, radius) >= s.rest_mm
+    moving = ~calm_steps(poses, radius, s)
     start = np.where(moving.any(0), frames - 1 - np.argmax(moving[::-1], axis=0), 0)
     return np.where(frames - 1 - start >= s.rest_frames, start, frames)
 
@@ -53,7 +77,14 @@ def _ease(a, b, steps):
 def _hold(track, raw, first, last, radius):
     """Between the poses first and last a part is calm: settle quickly onto one pose and stay there"""
     end = raw[last]
-    if first == 0:              # standing since the start: hold the start, go over to the end just before it moves
+    if first == 0 and last == len(raw) - 1:         # never really moves: settle where it first stirs
+        stir = np.flatnonzero((raw[1:] != raw[:-1]).any(1))
+        first = int(stir[0]) if len(stir) else 0
+        track[:first + 1] = raw[0]
+        steps = min(max(1, int(np.ceil(1.5 * _distance(raw[0], end, radius) / EASE_MM))), last - first)
+        track[first + 1:first + steps + 1] = _ease(raw[0], end, steps)
+        track[first + steps:] = end
+    elif first == 0:            # standing since the start: hold the start, go over to the end just before it moves
         steps = min(max(1, int(np.ceil(1.5 * _distance(raw[0], end, radius) / EASE_MM))), last)
         track[:last - steps + 1] = raw[0]
         track[last - steps + 1:last + 1] = _ease(raw[0], end, steps)
@@ -86,6 +117,23 @@ def _hurry(track, raw, v, first, last, radius, s):
     track[a + steps:] = raw[last]
 
 
+def _stop(track, raw, v, radius, s):
+    """Rolls slowly until the last frame: the same path, ending rest_frames earlier and without a jump in speed"""
+    last = len(track) - 1
+    a = last - END_STEPS
+    steps = END_STEPS - s.rest_frames
+    if a < 0 or steps < 2 or v[a:].mean() >= s.slide_mm:
+        return                  # fast parts are cut off by the end of the simulation, not at rest
+    mark = np.r_[0.0, np.cumsum(v[a:])]
+    u = np.arange(1, steps + 1) / steps
+    entry = min(v[a] * steps, 3 * mark[-1])
+    at = entry * (u ** 3 - 2 * u ** 2 + u) + mark[-1] * (3 * u ** 2 - 2 * u ** 3)
+    k = np.clip(np.searchsorted(mark, at, side="right") - 1, 0, len(mark) - 2)
+    t = np.clip((at - mark[k]) / np.maximum(mark[k + 1] - mark[k], 1e-12), 0, 1)
+    track[a + 1:a + steps + 1] = P.blend(raw[a + k], raw[a + k + 1], t)
+    track[a + steps:] = raw[last]
+
+
 def repair(poses, rest, radius, s):
     """A new array (frames, n, 7). rest: (n, 7) the poses of the unbroken model, radius: (n,) mm"""
     out = poses.copy()
@@ -94,7 +142,7 @@ def repair(poses, rest, radius, s):
     still = off.max(0) < s.still_mm
     out[:, still] = rest[still]
     v = P.travel(poses, radius)
-    calm = v < s.rest_mm
+    calm = calm_steps(poses, radius, s)
     for i in np.flatnonzero(~still):
         track, raw = out[:, i], poses[:, i]
         runs = _calm_runs(calm[:, i], s.rest_frames)
@@ -102,4 +150,6 @@ def repair(poses, rest, radius, s):
             _hold(track, raw, a, b, radius[i])
         if s.slide < 1 and runs and runs[-1][1] == last and runs[-1][0] > 0:
             _hurry(track, raw, v[:, i], *runs[-1], radius[i], s)
+        elif not runs or runs[-1][1] != last:
+            _stop(track, raw, v[:, i], radius[i], s)
     return out

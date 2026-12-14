@@ -62,6 +62,16 @@ class Shapes:
     def points_of(self, i):
         return self.local(i) + self.centre[i]
 
+    def placed(self, to_sim):
+        """The parts as the simulation wants them: ([engine.Shape], rest poses (n, 7)). to_sim: (4, 4) rigid, model
+        space -> sim space. At rest every part has the rotation zero: the corners themselves are turned."""
+        turn = np.asarray(to_sim, float)[:3, :3]
+        points = self.points.astype(float) @ turn.T
+        rest = np.zeros((self.n, 7))
+        rest[:, :3] = self.centre @ turn.T + np.asarray(to_sim, float)[:3, 3]
+        rest[:, 3] = 1
+        return [("HULL", points[a:b]) for a, b in zip(self.first[:-1], self.first[1:], strict=True)], rest
+
 
 def read(scene, parts, table):
     """The Model of a scene (zmbx.read_scene)"""
@@ -81,13 +91,15 @@ def read(scene, parts, table):
         else:
             version = str(part["version"])
             shown = scene["configurations"][version][part["configuration"]]["geometry"]
-            key, mesh, extras = (version, shown["file"]), scene["geometries"][version][shown["file"]], shown.get("extras", {})
+            key, extras = (version, shown["file"]), shown.get("extras", {})
+            mesh = scene["geometries"][version][shown["file"]]
             names.append(shown["file"])
         if key not in seen:
             seen[key] = len(bodies)
             # studs modelled into the mesh: where the table has one, and under every logo
             back = np.linalg.inv(matrix[i])
-            studs = [(back[:3, :3] @ (start[k] * N.LDU_TO_MM) + back[:3, 3], _unit(back[:3, :3] @ (axis[k] * N.LDU_TO_MM)))
+            turn = back[:3, :3]
+            studs = [(turn @ (start[k] * N.LDU_TO_MM) + back[:3, 3], _unit(turn @ (axis[k] * N.LDU_TO_MM)))
                      for k in by_part.get(i, ())]
             for logo in extras.get("logos", ()):
                 up = _turned(logo["transform"]["quaternion"])

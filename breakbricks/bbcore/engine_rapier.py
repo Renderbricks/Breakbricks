@@ -2,6 +2,8 @@
 import numpy as np
 import rapier3d as R
 
+from . import poses as P
+
 _SCALE = 0.01               # geometry questions: mm -> engine units of 10 cm, where its tolerances are at home
 
 
@@ -53,3 +55,161 @@ def contacts(hulls, reach):
         return np.empty((0, 2), np.int64), np.empty(0), np.empty((0, 3))
     order = np.lexsort(np.array(pairs).T[::-1])
     return np.array(pairs, np.int64)[order], np.array(depth)[order], np.array(normal)[order]
+
+
+class RapierEngine:
+    """Implements engine.Engine. Inside, lengths are metres times settings.scale.
+
+    Parts that stand still get a body each: a break then only takes out the parts that leave."""
+
+    def __init__(self, settings, gravity, dt, friction):
+        self.s, self.friction = settings, float(friction)
+        self.k = settings.scale / 1000
+        self.world = R.PhysicsWorld(gravity=tuple(np.asarray(gravity, float) * self.k))
+        p = self.world.integration_parameters
+        p.dt, p.num_solver_iterations, p.length_unit = dt, settings.solver_iterations, settings.length_unit
+        p.contact_softness = R.SpringCoefficients(*settings.contact_softness)
+        p.static_contact_softness = R.SpringCoefficients(*settings.static_contact_softness)
+        p.normalized_max_corrective_velocity = settings.max_corrective_velocity
+        self._shape, self._mass, self._pose = {}, {}, np.empty((0, 7))
+        self._bodies = {}                           # number -> (handle, parts, dynamic, local poses)
+        self._owner = {}                            # part -> number
+        self._next = 0
+        self._led = {}                              # key -> handle
+        self._gather()
+
+    # -- shapes and poses -----------------------------------------------------------------------------------------
+    def _collider(self, shape, name):
+        kind, data = shape
+        try:
+            if kind == "HULL":
+                made = R.Collider.convex_hull(np.asarray(data, float) * self.k)
+            elif kind == "BOX":
+                made = R.Collider.cuboid(*(np.asarray(data, float) * self.k).tolist())
+            elif kind == "BALL":
+                made = R.Collider.ball(float(np.asarray(data).reshape(-1)[0]) * self.k)
+            elif kind == "MESH":
+                made = R.Collider.trimesh(np.asarray(data[0], float) * self.k, np.asarray(data[1], np.int64),
+                                          R.TriMeshFlags.FIX_INTERNAL_EDGES)
+            else:
+                raise ValueError(f"unknown shape {kind}")
+        except (R.MeshConversionError, ValueError) as error:
+            raise ValueError(f"{name} has no usable collision shape ({error})") from error
+        return made.friction(self.friction).restitution(self.s.restitution)
+
+    def _place(self, pose):
+        x, y, z = (pose[:3] * self.k).tolist()
+        return R.Isometry3(R.Vec3(x, y, z), R.Rotation3(*pose[3:].tolist()))
+
+    # -- engine.Engine --------------------------------------------------------------------------------------------
+    def add_part(self, part, shape, mass, pose):
+        if part >= len(self._pose):
+            self._pose = np.concatenate([self._pose, np.full((part + 1 - len(self._pose), 7), np.nan)])
+        points = np.asarray(shape[1], float) if shape[0] == "HULL" else None
+        if points is not None and (len(points) < 4 or np.ptp(points, axis=0).min() < 1e-6):
+            raise ValueError(f"part {part} has no usable collision shape (flat or empty)")
+        self._shape[part], self._mass[part] = self._collider(shape, f"part {part}").build(), float(mass)
+        self._pose[part] = pose
+
+    def add_collider(self, key, shape, pose, moving):
+        kind = R.RigidBody.kinematic_position_based() if moving else R.RigidBody.fixed()
+        pose = np.asarray(pose, float)
+        self._led[key] = self.world.add_body(kind.position(self._place(pose)), [self._collider(shape, f"collider {key}")])
+
+    def move_collider(self, key, pose):
+        self.world.rigid_bodies[self._led[key]].set_next_kinematic_position(self._place(pose))
+
+    def regroup(self, labels, dynamic):
+        self._read()
+        wanted = {}
+        for part in sorted(self._shape):
+            # standing parts: a body each
+            wanted.setdefault((1, int(labels[part])) if dynamic[part] else (0, part), []).append(part)
+        old, kept = self._bodies, set()
+        self._bodies, motion = {}, {}
+        for (moves, _label), parts in wanted.items():
+            was = self._owner.get(parts[0])
+            if was is not None and old[was][1] == parts and old[was][2] == bool(moves):
+                self._bodies[was] = old[was]
+                kept.add(was)
+                continue
+            if moves and was is not None and old[was][2] and was not in motion:
+                motion[was] = self._motion(old[was][0])
+            self._add(parts, bool(moves), motion.get(was) if was is not None and old[was][2] else None)
+        for number in old.keys() - kept:
+            self.world.remove_body(old[number][0])
+        self._owner = {part: number for number, body in self._bodies.items() for part in body[1]}
+        self._gather()
+
+    def step(self):
+        self.world.step()
+
+    def part_poses(self):
+        self._read()
+        return self._pose.copy()
+
+    # -- bodies ---------------------------------------------------------------------------------------------------
+    def _add(self, parts, moves, motion):
+        pose = self._pose[parts]
+        mass = np.array([self._mass[p] for p in parts])
+        origin = np.array([0, 0, 0, 1.0, 0, 0, 0])
+        origin[:3] = (pose[:, :3] * mass[:, None]).sum(0) / mass.sum()
+        body = (R.RigidBody.dynamic() if moves else R.RigidBody.fixed()).position(self._place(origin))
+        if moves:
+            body = body.linear_damping(self.s.linear_damping).angular_damping(self.s.angular_damping).can_sleep(
+                self.s.can_sleep)
+        local = P.relative(origin[None], pose)
+        colliders = [R.Collider.new(self._shape[p].shape).position(self._place(at)).mass(self._mass[p])
+                     .friction(self.friction).restitution(self.s.restitution)
+                     for p, at in zip(parts, local, strict=True)]
+        handle = self.world.add_body(body, colliders)
+        if moves and motion is not None:
+            linear, spin, centre = motion
+            body = self.world.rigid_bodies[handle]
+            body.recompute_mass_properties_from_colliders(self.world.colliders)
+            own = _array(body.center_of_mass)
+            body.linvel, body.angvel = tuple(P.inherit(linear, spin, centre, own[None])[0]), tuple(spin)
+        self._bodies[self._next] = handle, parts, moves, local
+        self._next += 1
+
+    def _motion(self, handle):
+        body = self.world.rigid_bodies[handle]
+        return _array(body.linvel), _array(body.angvel), _array(body.center_of_mass)
+
+    def _gather(self):
+        """The moving bodies as flat arrays, so that reading the poses costs one call per body, not per part"""
+        moving = [body for body in self._bodies.values() if body[2]]
+        self._handles = [body[0] for body in moving]
+        self._who = np.array([p for body in moving for p in body[1]], np.int64)
+        self._of = np.repeat(np.arange(len(moving)), [len(body[1]) for body in moving]) if moving else self._who
+        self._local = np.concatenate([body[3] for body in moving]) if moving else np.empty((0, 7))
+
+    def _read(self):
+        if self._handles:
+            parent = np.empty((len(self._handles), 7))
+            for row, handle in enumerate(self._handles):
+                body = self.world.rigid_bodies[handle]
+                t, q = body.translation, body.rotation
+                parent[row] = t.x, t.y, t.z, q.w, q.i, q.j, q.k
+            parent[:, :3] /= self.k
+            parent[:, 3:] = P.unit(parent[:, 3:])
+            self._pose[self._who] = P.compose(parent[self._of], self._local)
+
+    # -- for tests ------------------------------------------------------------------------------------------------
+    def body_of(self, part):
+        return self._owner[part]
+
+    def set_velocity(self, part, linvel, angvel):
+        """Of the body that holds this part: mm/s at its centre of mass, rad/s"""
+        body = self.world.rigid_bodies[self._bodies[self._owner[part]][0]]
+        body.linvel, body.angvel = tuple(np.asarray(linvel, float) * self.k), tuple(np.asarray(angvel, float))
+
+    def velocity(self, part):
+        """mm/s at the part's own origin, rad/s"""
+        linear, spin, centre = self._motion(self._bodies[self._owner[part]][0])
+        at = self.part_poses()[part, :3] * self.k
+        return P.inherit(linear, spin, centre, at[None])[0] / self.k, spin
+
+
+def _array(v):
+    return np.array([v.x, v.y, v.z], float)

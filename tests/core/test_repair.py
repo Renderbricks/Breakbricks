@@ -117,3 +117,33 @@ def test_input_array_is_not_modified():
     before = p.copy()
     fixed(p, slide_settings(0.3))
     assert (p == before).all()
+
+
+def test_a_jammed_part_that_trembles_is_held():
+    """Trembling by 2 mm without getting anywhere is no motion, however fast (measured on Miku: 33 mm of travel in a
+    second, 0.6 mm of way)"""
+    shake = 1.0 * np.sin(np.arange(80) * 2.3)
+    p = track(np.r_[np.linspace(0, 200, 20), 200 + shake])
+    assert rest_frame(p, R, S)[0] <= 26
+    v = path(fixed(p))
+    assert (v[35:] == 0).all() and (fixed(p)[-1] == p[-1]).all()
+
+
+def test_a_slow_slide_is_no_trembling():
+    p = track(np.r_[np.linspace(0, 100, 20), 100 + 0.8 * np.arange(1, 60), np.full(20, 147.2)])
+    assert 75 <= rest_frame(p, R, S)[0] <= 78                   # its last 2.5 mm may count as settling
+
+
+def test_what_still_rolls_slowly_at_the_end_comes_to_rest_there():
+    p = track(np.r_[np.linspace(0, 200, 20), 200 + 1.0 * np.arange(1, 81)])
+    out = fixed(p)
+    v = path(out)
+    assert (out[-1] == p[-1]).all() and (v[-S.rest_frames:] == 0).all()
+    assert (out[:70] == p[:70]).all() and v[70:].max() < 2.0 and (np.diff(out[:, 0, 0]) >= 0).all()
+
+
+def test_a_chunk_that_only_settles_does_so_when_it_is_released():
+    """Standing for 40 frames, then 0.8 mm of creep: no step at the very end"""
+    p = track(np.r_[np.zeros(40), np.linspace(0, 0.8, 60)])
+    v = path(fixed(p))
+    assert (v[:38] == 0).all() and (v[46:] == 0).all() and (fixed(p)[-1] == p[-1]).all()

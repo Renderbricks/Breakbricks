@@ -58,3 +58,14 @@ def test_shapes_survive_the_file(galaxy, tmp_path):
     assert t.n == s.n and t.left == s.left
     for name in ("points", "first", "centre", "mass", "radius", "box_min", "box_max"):
         assert (getattr(s, name) == getattr(t, name)).all()
+
+
+def test_shapes_go_into_sim_space():
+    """Model space is Y up; in sim space the corners stand where the matrix puts them, the rest rotation is none"""
+    corners = np.array([[0, 0, 0], [4, 0, 0], [0, 2, 0], [0, 0, 1]], float)
+    s = model.Shapes((corners - 1).astype(np.float32), np.array([0, 4]), np.ones((1, 3)), np.ones(1), np.ones(1),
+                     corners.min(0)[None], corners.max(0)[None], 0)
+    to_sim = np.array([[1, 0, 0, 10], [0, 0, -1, 20], [0, 1, 0, 30], [0, 0, 0, 1]], float)
+    shapes, rest = s.placed(to_sim)
+    assert rest.tolist() == [[11, 19, 31, 1, 0, 0, 0]] and shapes[0][0] == "HULL"
+    assert np.allclose(shapes[0][1] + rest[0, :3], corners @ to_sim[:3, :3].T + to_sim[:3, 3])
