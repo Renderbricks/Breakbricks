@@ -1,4 +1,6 @@
 """Rapier behind the engine interface (engine.py), and two geometry questions it answers fast."""
+from dataclasses import dataclass
+
 import numpy as np
 import rapier3d as R
 
@@ -6,6 +8,7 @@ from . import nesting
 from . import poses as P
 
 _OBSTACLE = R.InteractionGroups(R.Group(1 << nesting.OBSTACLE), R.Group(nesting.ALL))
+_NOBODY = R.InteractionGroups(R.Group(0), R.Group(0))
 _STANDS, _MOVES, _LED = 0, 1, 2         # kinds of bodies that hold parts
 _SCALE = 0.01               # geometry questions: mm -> engine units of 10 cm, where its tolerances are at home
 
@@ -88,6 +91,20 @@ def contacts(hulls, reach):
     return np.array(pairs, np.int64)[order], np.array(depth)[order], np.array(normal)[order]
 
 
+@dataclass
+class _Pusher:
+    """A control object: it meets everything and takes nothing back"""
+    handle: object              # of its collider
+    strength: float             # times the weight of what it pushes
+    now: np.ndarray             # its pose, and the one at the end of the next step
+    next: np.ndarray
+
+    def velocity(self, dt):
+        """mm/s of its origin, rad/s"""
+        turn = P.multiply(self.next[3:], P.conjugate(self.now[3:]))
+        return (self.next[:3] - self.now[:3]) / dt, P.rotation_vector(turn) / dt
+
+
 class RapierEngine:
     """Implements engine.Engine. Inside, lengths are metres times settings.scale.
 
@@ -96,20 +113,25 @@ class RapierEngine:
     def __init__(self, settings, gravity, dt, friction):
         self.s, self.friction = settings, float(friction)
         self.k = settings.scale / 1000
+        self._weight = float(np.linalg.norm(gravity)) * self.k         # what strength is counted in
         self.world = R.PhysicsWorld(gravity=tuple(np.asarray(gravity, float) * self.k))
         p = self.world.integration_parameters
         p.dt, p.num_solver_iterations, p.length_unit = dt, settings.solver_iterations, settings.length_unit
+        p.contact_recycling = settings.contact_recycling
         p.contact_softness = R.SpringCoefficients(*settings.contact_softness)
         p.static_contact_softness = R.SpringCoefficients(*settings.static_contact_softness)
         p.normalized_max_corrective_velocity = settings.max_corrective_velocity
         self._shapes, self._mass, self._pose = {}, {}, np.empty((0, 7))     # shapes: [(piece, share of the mass)]
-        self._corners, self._planes, self._studs, self._led_parts = {}, {}, {}, set()
+        self._corners, self._planes, self._studs, self._radius, self._led_parts = {}, {}, {}, {}, set()
         self._nest = None
         self._stud = self._collider(("HULL", nesting.STUD_HULL), "a stud").build().shape
         self._bodies = {}                           # number -> (handle, parts, kind, local poses)
         self._owner = {}                            # part -> number
         self._next = 0
         self._led = {}                              # key -> handle
+        self._pushers = {}                          # key -> Pusher
+        self._spin = {}                             # handle of a moving body -> squared radius of its inertia
+        self._past, self._braked = [], set()        # the last frames (poses, owners); numbers of bodies that rock
         self._gather()
 
     # -- shapes and poses -----------------------------------------------------------------------------------------
@@ -147,6 +169,7 @@ class RapierEngine:
         self._shapes[part] = [(m.shape, share) for m, share in zip(made, size / size.sum(), strict=True)]
         self._corners[part], self._planes[part] = pieces, [hull(piece)[1] for piece in pieces]
         self._studs[part] = np.asarray(studs, float).reshape(-1, 6)
+        self._radius[part] = max(np.linalg.norm(piece, axis=1).max() for piece in pieces)
         self._mass[part], self._pose[part] = float(mass), pose
         if led:
             self._led_parts.add(part)
@@ -157,13 +180,23 @@ class RapierEngine:
             self._corners, self._planes, self._studs)), nested, colour, cover, whole)
         self._nest.look(self._pose)                 # a run may start with parts elsewhere
 
-    def add_collider(self, key, shape, pose, moving):
-        kind = R.RigidBody.kinematic_position_based() if moving else R.RigidBody.fixed()
+    def add_collider(self, key, shape, pose, moving, strength=0.0):
+        if strength > 0 and shape[0] == "MESH":
+            raise ValueError(f"collider {key} is a mesh and cannot push with limited strength")
+        kind = R.RigidBody.kinematic_position_based() if moving or strength > 0 else R.RigidBody.fixed()
         made = self._collider(shape, f"collider {key}").collision_groups(_OBSTACLE)
-        self._led[key] = self.world.add_body(kind.position(self._place(np.asarray(pose, float))), [made])
+        if strength > 0:
+            made = made.solver_groups(_NOBODY)      # its contacts are found, but do nothing
+        pose = np.asarray(pose, float)
+        self._led[key] = self.world.add_body(kind.position(self._place(pose)), [made])
+        if strength > 0:
+            handle, = self.world.rigid_bodies[self._led[key]].colliders
+            self._pushers[key] = _Pusher(handle, float(strength), pose, pose)
 
     def move_collider(self, key, pose):
         self.world.rigid_bodies[self._led[key]].set_next_kinematic_position(self._place(pose))
+        if key in self._pushers:
+            self._pushers[key].next = pose
 
     def move_part(self, part, pose):
         self.world.rigid_bodies[self._bodies[self._owner[part]][0]].set_next_kinematic_position(self._place(pose))
@@ -192,10 +225,13 @@ class RapierEngine:
             self._add(parts, kind, motion.get(was) if moved else None)
         for number in old.keys() - kept:
             self.world.remove_body(old[number][0])
+            self._spin.pop(old[number][0], None)
         self._owner = {part: number for number, body in self._bodies.items() for part in body[1]}
         self._gather()
 
     def step(self):
+        for pusher in self._pushers.values():
+            self._push(pusher)
         self.world.step()
 
     def part_poses(self):
@@ -214,7 +250,81 @@ class RapierEngine:
                 collider = self.world.colliders[handle]
                 if collider.user_data == part:
                     collider.collision_groups = groups
+        self._brake(pose)
         return pose
+
+    def pressed(self, least):
+        standing = {body[0]: body[1][0] for body in self._bodies.values() if body[2] == _STANDS}
+        colliders, out = self.world.colliders, np.zeros(len(self._pose))
+        newton = 1 / (self.world.integration_parameters.dt * 1000 * self.s.scale)       # impulse in g m -> N
+        for pair in self.world.narrow_phase.contact_pairs():
+            force = pair.total_impulse_magnitude() * newton
+            if force >= least and force > 0:
+                for handle in (pair.collider1, pair.collider2):
+                    part = standing.get(colliders[handle].parent)
+                    if part is not None:
+                        out[part] += force
+        return out
+
+    # -- pushing and calming --------------------------------------------------------------------------------------
+    def _push(self, pusher):
+        """One impulse on every moving body the pusher is in, at the deepest place: what takes it out of the way, but
+        never more than its strength. A contact of the engine would be endlessly strong and crush what is in the way
+        into its neighbours."""
+        dt, k = self.world.integration_parameters.dt, self.k
+        bodies, colliders, deepest = self.world.rigid_bodies, self.world.colliders, {}
+        for pair in self.world.narrow_phase.contact_pairs_with(pusher.handle):
+            first = pair.collider1 == pusher.handle
+            try:
+                other = colliders[pair.collider2 if first else pair.collider1]
+            except R.InvalidHandle:                 # went with the last break
+                continue
+            body = other.parent
+            if body not in self._spin:
+                continue
+            for manifold in pair.manifolds:
+                for point in manifold.points:
+                    if point.dist < min(0.0, deepest[body][0] if body in deepest else 0.0):
+                        at = other.position.transform_point(point.local_p2 if first else point.local_p1)
+                        deepest[body] = point.dist, at, _array(manifold.data.normal) * (1 if first else -1)
+        linear, spin = pusher.velocity(dt)
+        rests = not (linear.any() or spin.any())
+        pusher.now = pusher.next
+        most = self.s.push_speed * k
+        for handle, (dist, at, normal) in deepest.items():
+            body = bodies[handle]
+            if rests and body.is_sleeping:
+                continue
+            place = _array(at)
+            away = linear * k + np.cross(spin, place - pusher.now[:3] * k) - _array(body.velocity_at_point(at))
+            speed = away @ normal + min(-dist * self.s.push_rate / dt, most)
+            if speed <= 0:
+                continue
+            arm = np.cross(place - _array(body.center_of_mass), normal)
+            mass = body.mass / (1 + arm @ arm / self._spin[handle])
+            limit = body.mass * pusher.strength * self._weight * dt
+            body.apply_impulse_at_point(tuple(normal * min(mass * speed, limit)), at, True)
+
+    def _brake(self, pose):
+        """Bodies that go to and fro without getting anywhere are damped until they get somewhere again"""
+        frames, more = self.s.brake
+        owner = np.full(len(pose), -1)
+        owner[list(self._owner)] = list(self._owner.values())
+        self._past = [*self._past, (pose, owner)][-frames - 1:]
+        if len(self._past) < 4:
+            return
+        radius = np.array([self._radius.get(p, 0.0) for p in range(len(pose))])
+
+        def way(a, b):
+            return np.linalg.norm(a[:, :3] - b[:, :3], axis=1) + radius * P.angle(a[:, 3:], b[:, 3:])
+        path = sum(way(a, b) for (a, _), (b, _) in zip(self._past[:-1], self._past[1:], strict=True))
+        slow = (way(self._past[0][0], pose) < 0.5 * path) & np.all([was == owner for _, was in self._past], axis=0)
+        rock = {number for number, body in self._bodies.items() if body[2] == _MOVES and slow[body[1]].all()}
+        for number in sorted(rock ^ (self._braked & self._bodies.keys())):
+            body = self.world.rigid_bodies[self._bodies[number][0]]
+            extra = more if number in rock else 0.0
+            body.linear_damping, body.angular_damping = self.s.linear_damping + extra, self.s.angular_damping + extra
+        self._braked = rock
 
     # -- bodies ---------------------------------------------------------------------------------------------------
     def _add(self, parts, kind, motion):
@@ -244,6 +354,10 @@ class RapierEngine:
             body.recompute_mass_properties_from_colliders(self.world.colliders)
             own = _array(body.center_of_mass)
             body.linvel, body.angvel = tuple(P.inherit(linear, spin, centre, own[None])[0]), tuple(spin)
+        if kind == _MOVES:
+            corners = np.concatenate([P.rotate(at[None, 3:], piece) + at[:3] for p, at in zip(parts, local, strict=True)
+                                      for piece in self._corners[p]]) * self.k
+            self._spin[handle] = max(float((corners ** 2).sum(1).mean()) / 2, 1e-12)
         self._bodies[self._next] = handle, parts, kind, local
         self._next += 1
 
@@ -285,6 +399,13 @@ class RapierEngine:
     # -- for tests ------------------------------------------------------------------------------------------------
     def body_of(self, part):
         return self._owner[part]
+
+    def braked(self, part):
+        return self._owner[part] in self._braked
+
+    def damping(self, part):
+        body = self.world.rigid_bodies[self._bodies[self._owner[part]][0]]
+        return body.linear_damping, body.angular_damping
 
     def set_velocity(self, part, linvel, angvel):
         """Of the body that holds this part: mm/s at its centre of mass, rad/s"""

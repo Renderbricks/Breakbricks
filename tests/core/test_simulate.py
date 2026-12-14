@@ -161,7 +161,7 @@ def test_cancel_returns_unfinished():
 
 
 def test_job_file_round_trip(tmp_path):
-    ball = S.Collider(("BALL", np.array([10.0])), led(30, [-60, 0, 10], [2, 0, 0]))
+    ball = S.Collider(("BALL", np.array([10.0])), led(30, [-60, 0, 10], [2, 0, 0]), 100.0)
     mesh = S.Collider(("MESH", (CORNERS, np.array([[0, 1, 2]]))), np.array([[0, 0, 0, 1, 0, 0, 0]], float))
     job = setup([[-60, 0, 4.8], [0, 0, 4.8]], frames=30, colliders=[FLOOR, ball, mesh],
                 driven={0: led(30, [-60, 0, 4.8], [2, 0, 0])}, studs=[np.empty((0, 6), np.float32), STUDS],
@@ -184,6 +184,7 @@ def test_job_file_round_trip(tmp_path):
     assert [s.shape for s in back.studs] == [(0, 6), (8, 6)] and (back.studs[1] == STUDS).all()
     for name in ("nested", "colour", "cover", "whole"):
         assert (getattr(back, name) == getattr(job, name)).all(), name
+    assert [c.strength for c in back.colliders] == [0, 100, 0]
     assert (back.colliders[2].shape[1][1] == mesh.shape[1][1]).all()
 
 
@@ -238,8 +239,9 @@ def test_a_stud_is_solid_once_nothing_covers_it():
     out, _ = simulate(job, plan_of(job, anchored=[0]))
     assert abs(out[-1, 1, 2] - 14.45) < 0.1                     # B sits on its studs as on nothing
     path = led(48, [0, 0, 14.45], [20, 0, 0])                   # B goes, C falls on A
+    # not quite in line: edge exactly on edge, the engine may throw a part sideways
     for studs, height in ((STUDS, 14.4 + 1.75), (none, 14.4)):
-        job = setup([[0, 0, 4.8], [0, 0, 14.45], [0, 0, 150]], frames=48, studs=[studs, none, none],
+        job = setup([[0, 0, 4.8], [0, 0, 14.45], [1.3, 0.8, 150]], frames=48, studs=[studs, none, none],
                     cover=cover if len(studs) else [], driven={1: path})
         out, _ = simulate(job, plan_of(job, anchored=[0, 1]))
         assert out[-1, 2, 2] == pytest.approx(height, abs=0.2)
@@ -261,6 +263,120 @@ def test_a_run_may_start_with_parts_elsewhere():
     job = replace(job, rest=job.whole + [[0] * 7, [60, 0, -9.65, 0, 0, 0, 0], [0] * 7])
     out, _ = simulate(job, plan_of(job, anchored=[0, 1]))
     assert out[-1, 2, 2] == pytest.approx(14.4 + 1.75, abs=0.2)
+
+
+def alone(**settings):
+    """An engine with one brick in no gravity that moves"""
+    from bbcore.engine_rapier import RapierEngine
+    engine = RapierEngine(EngineSettings(**settings), np.zeros(3), 1 / 960, 0.5)
+    for i in range(2):
+        engine.add_part(i, [CORNERS * BRICK], [], 2.0, np.array([100.0 * i, 0, 0, 1, 0, 0, 0]))
+    engine.regroup(np.array([0, 1]), np.array([True, True]))
+    return engine
+
+
+def frames_of(engine, velocities):
+    for v in velocities:
+        engine.set_velocity(0, v, (0, 0, 0))
+        for _ in range(40):
+            engine.step()
+        engine.frame_done()
+
+
+def test_contacts_are_calm():
+    world = alone().world.integration_parameters
+    assert world.contact_recycling is False and world.num_solver_iterations == 8
+
+
+def test_what_goes_to_and_fro_is_braked():
+    engine, rock = alone(), [(20, 0, 0), (-20, 0, 0)] * 3
+    frames_of(engine, rock)
+    assert engine.braked(0) and not engine.braked(1)            # the other one rests
+    assert engine.damping(0) == pytest.approx((100.04, 100.1)) and engine.damping(1) == pytest.approx((0.04, 0.1))
+    frames_of(engine, [(20, 0, 0)] * 5)                         # it goes somewhere again
+    assert not engine.braked(0) and engine.damping(0) == pytest.approx((0.04, 0.1))
+    engine = alone()
+    frames_of(engine, [(20, 0, 0)] * 6)
+    assert not engine.braked(0)
+    engine = alone()
+    frames_of(engine, rock)
+    engine.regroup(np.array([0, 0]), np.array([True, True]))    # another body now: its past does not count
+    frames_of(engine, rock[:2])
+    assert not engine.braked(0)
+
+
+@pytest.mark.parametrize("tilt", [3, 8, 15])
+def test_a_round_brick_stops_rocking(tilt):
+    """Set down a little askew, a round 1 x 1 rocks and comes to rest; it never gains energy"""
+    turn, a = np.arange(24) * np.pi / 12, np.radians(tilt)
+    ring = np.stack([3.95 * np.cos(turn), 3.95 * np.sin(turn), np.full(24, 4.73)], 1)
+    job = setup([[0, 0, 4.73 * np.cos(a) + 3.95 * np.sin(a)]], frames=96)
+    job.pieces[0] = [np.concatenate([ring, ring * [1, 1, -1]])]
+    job.rest[0, 3:] = np.cos(a / 2), np.sin(a / 2), 0, 0
+    out, _ = simulate(job, plan_of(job))
+    assert poses.travel(out[60:].astype(float), np.array([6.2])).max() < 0.01
+
+
+def pusher(shape, path, strength):
+    return S.Collider(shape, np.asarray(path, float), strength)
+
+
+def test_a_control_pushes_as_hard_as_it_is_strong():
+    for strength, far in ((100.0, -60 + 58 + 10 + 15.9), (0.1, 0.0)):        # 0.1 times the weight: less than friction
+        ball = pusher(("BALL", np.array([10.0])), led(30, [-60, 0, 10], [2, 0, 0]), strength)
+        job = setup([[0, 0, 4.8]], frames=30, colliders=[FLOOR, ball])
+        out, _ = simulate(job, plan_of(job))
+        assert out[-1, 0, 0] == pytest.approx(far, abs=2 if far else 0.5)
+
+
+def test_a_standing_control_carries():
+    slab = pusher(("BOX", np.array([50.0, 50, 10])), [[0, 0, -10, 1, 0, 0, 0]], 100.0)
+    job = setup([[0, 0, 5]], frames=48, colliders=[slab])
+    out, _ = simulate(job, plan_of(job))
+    assert 4.8 - 0.4 < out[-1, 0, 2] < 4.8
+
+
+def test_a_control_that_starts_inside():
+    ball = pusher(("BALL", np.array([10.0])), led(20, [0, 0, 4.8], [0, 0, 0.5]), 100.0)
+    job = setup([[8, 0, 4.8]], frames=20, colliders=[FLOOR, ball])
+    out, _ = simulate(job, plan_of(job, anchored=[0]))
+    assert (out[:, 0] == job.rest[0].astype(np.float32)).all()          # what stands is not pushed
+    out, _ = simulate(job, plan_of(job))
+    assert np.linalg.norm(out[-1, 0, :3] - job.rest[0, :3]) > 2
+
+
+def test_the_first_step_pushes_already():
+    from bbcore.engine_rapier import RapierEngine
+    engine = RapierEngine(EngineSettings(push_rate=0.0), np.array([0, 0, -9810.0]), 1 / 960, 0.5)
+    engine.add_part(0, [CORNERS * BRICK], [], 2.0, np.array([0, 0, 0, 1.0, 0, 0, 0]))
+    at = np.array([-25.0, 0, 0, 1, 0, 0, 0])
+    engine.add_collider(0, ("BALL", np.array([10.0])), at, True, 100.0)
+    engine.regroup(np.array([0]), np.array([True]))
+    engine.step()                                               # finds the contact
+    assert abs(engine.velocity(0)[0][0]) < 1
+    engine.move_collider(0, at + [0.05, 0, 0, 0, 0, 0, 0])
+    engine.step()
+    assert engine.velocity(0)[0][0] > 10
+
+
+def test_a_mesh_cannot_push_with_limited_strength():
+    mesh = pusher(("MESH", (CORNERS, np.array([[0, 1, 2]]))), [[0, 0, 0, 1, 0, 0, 0]], 5.0)
+    job = setup([[0, 0, 40]], colliders=[mesh])
+    with pytest.raises(ValueError, match="mesh"):
+        simulate(job, plan_of(job))
+
+
+def test_the_weight_on_a_standing_part():
+    from bbcore.engine_rapier import RapierEngine
+    engine = RapierEngine(EngineSettings(can_sleep=False), np.array([0, 0, -9810.0]), 1 / 960, 0.5)
+    for i, (x, z, mass) in enumerate(((0, 0, 2.0), (0, 9.6, 1000.0), (100, 0, 2.0))):
+        engine.add_part(i, [CORNERS * BRICK], [], mass, np.array([x, 0, z, 1.0, 0, 0, 0]))
+    engine.regroup(np.arange(3), np.array([False, True, False]))
+    for _ in range(960):
+        engine.step()
+    force = engine.pressed(0.1)
+    assert force[0] == pytest.approx(9.81, abs=1) and force[1] == force[2] == 0
+    assert engine.pressed(20.0).max() == 0
 
 
 def test_the_raw_file_carries_the_plan_as_it_happened(tmp_path):

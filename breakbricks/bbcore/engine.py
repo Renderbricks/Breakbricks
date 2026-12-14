@@ -19,8 +19,9 @@ class Engine(Protocol):
     def nest(self, nested: np.ndarray, colour: np.ndarray, cover: np.ndarray, whole: np.ndarray) -> None:
         """What sits in what (nesting.py) where all parts stand at the poses whole. Once, before the first regroup"""
 
-    def add_collider(self, key: int, shape: Shape, pose: np.ndarray, moving: bool) -> None:
-        """An obstacle that nothing can push"""
+    def add_collider(self, key: int, shape: Shape, pose: np.ndarray, moving: bool, strength: float = 0.0) -> None:
+        """An obstacle that nothing can push. strength > 0: it passes through everything and pushes what it meets with
+        at most that many times its weight (BALL, BOX or HULL: a mesh has no inside)"""
 
     def move_collider(self, key: int, pose: np.ndarray) -> None:
         """Where a moving obstacle is at the end of the next step"""
@@ -39,3 +40,6 @@ class Engine(Protocol):
 
     def frame_done(self) -> np.ndarray:
         """part_poses() after each frame; what has come apart since the last one meets from now on"""
+
+    def pressed(self, least: float) -> np.ndarray:
+        """(n,) N on every standing part from moving ones in the last step; contacts below least are left out"""

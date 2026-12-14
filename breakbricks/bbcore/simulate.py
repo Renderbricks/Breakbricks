@@ -23,6 +23,7 @@ class Outdated(ValueError):
 class Collider:
     shape: tuple            # engine.Shape
     poses: np.ndarray       # (1, 7) fixed, or (n_frames, 7) led
+    strength: float = 0.0   # > 0: a control object, it pushes with this many times the weight of what it meets
 
 
 @dataclass(frozen=True)
@@ -71,7 +72,8 @@ def run(setup, bonds, engine, progress=None):
     engine.nest(setup.nested, setup.colour, setup.cover, setup.whole)
     led = [(engine.move_part, part, path) for part, path in sorted(setup.driven.items())]
     for key, collider in enumerate(setup.colliders):
-        engine.add_collider(key, collider.shape, collider.poses[0], len(collider.poses) > 1)
+        engine.add_collider(key, collider.shape, collider.poses[0], len(collider.poses) > 1,
+                            collider.strength)
         if len(collider.poses) > 1:
             led.append((engine.move_collider, key, collider.poses))
     free = np.array([part for part in range(n) if part not in setup.driven], np.int64)
@@ -147,6 +149,7 @@ def save_job(path, setup, breaks, settings):
                                                     "friction")}
     head.update(format=FORMAT, engine=asdict(settings), hold_n=float(breaks.hold_n))
     head["colliders"] = [_pack(c.shape, f"collider_{i}", arrays) for i, c in enumerate(setup.colliders)]
+    head["strength"] = [float(c.strength) for c in setup.colliders]
     for i, collider in enumerate(setup.colliders):
         arrays[f"collider_{i}_poses"] = collider.poses
     head["driven"] = sorted(int(part) for part in setup.driven)
@@ -164,7 +167,8 @@ def load_job(path):
         for p, a, b in zip(part, first[:-1].tolist(), first[1:].tolist(), strict=True):
             pieces[p].append(points[a:b])
         studs = np.split(data["stud"], np.searchsorted(data["stud_part"], np.arange(1, n)))
-        colliders = [Collider(_unpack(kind, f"collider_{i}", data), data[f"collider_{i}_poses"])
+        colliders = [Collider(_unpack(kind, f"collider_{i}", data), data[f"collider_{i}_poses"],
+                              head["strength"][i])
                      for i, kind in enumerate(head["colliders"])]
         driven = {part: data[f"driven_{part}"] for part in head["driven"]}
         engine = {name: tuple(v) if isinstance(v, list) else v for name, v in head["engine"].items()}
