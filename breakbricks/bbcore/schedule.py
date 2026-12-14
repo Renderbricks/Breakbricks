@@ -19,7 +19,7 @@ class Volume:
 
 DEEP_MM = 1.0                # a part is hit once something is this far inside it: grazing breaks nothing
 THIN = 0.5                   # ... or, inside a thin control, this share of its half size
-EARLY = 1                    # frames: what is hit opens before it is pressed. More, and what hangs over falls too soon
+EARLY = 1                    # frames: what is hit opens before it is pressed; more, and an overhang falls too soon
 TURN = np.radians(4)         # a volume that turns is looked at this often
 
 
@@ -120,8 +120,8 @@ def hit_frames(samples, first, centre, radius, volumes, frame_start):
 
 def break_frames(pairs, touch, hit, unit, firm, stands=None):
     """(m,) the frame each connection opens at. touch: (m,) by volumes that only release; hit: (n,) of the parts; unit:
-    (n,) what leaves together: its first hit opens everything that holds it; firm: (m,) never opens; stands: (n,) cannot leave, a hit on
-    it opens nothing: what is fastened to it would fall, however far from the hit"""
+    (n,) what leaves together: its first hit opens everything that holds it; firm: (m,) never opens; stands: (n,)
+    cannot leave, a hit on it opens nothing: what is fastened to it would fall, however far from the hit"""
     pairs, unit = np.asarray(pairs).reshape(-1, 2), np.asarray(unit)
     leave = np.full(unit.max(initial=0) + 1, NEVER, np.int64)
     np.minimum.at(leave, unit, hit)

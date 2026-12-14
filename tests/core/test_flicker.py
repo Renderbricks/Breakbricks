@@ -108,6 +108,13 @@ def test_a_shaking_chunk_keeps_its_shape_whatever_its_spin():
         assert np.abs(was - now).max() < 1e-9, step
 
 
+def test_what_shakes_alone_in_its_chunk():
+    """After the repair a part may shake against its chunk: moving the chunk as one body cannot take that out"""
+    p = tracks(SHAKY, 20 + np.arange(11) * 0.4, 40 + np.arange(11) * 0.4, 60 + np.arange(11) * 0.4)
+    out = F.smooth(p, record(p))
+    assert seen(out, record(p)).max() <= F.SMOOTH_MM
+
+
 def test_repair_smooths_where_it_has_a_record():
     p = tracks(np.r_[SHAKY, 5 + np.arange(20) * 1.0]).astype(np.float32)
     s, radius = RepairSettings(), np.array([10.0])

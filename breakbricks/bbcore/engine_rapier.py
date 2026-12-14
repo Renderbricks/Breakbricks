@@ -260,6 +260,8 @@ class RapierEngine:
                 collider = self.world.colliders[handle]
                 if collider.user_data == part:
                     collider.collision_groups = groups
+        for handle in self._handles:
+            self._slow_down(self.world.rigid_bodies[handle])
         self._brake(pose)
         return pose
 
@@ -332,6 +334,13 @@ class RapierEngine:
             mass = body.mass / (1 + arm @ arm / self._spin[handle])
             limit = body.mass * pusher.strength * self._weight * dt
             body.apply_impulse_at_point(tuple(normal * min(mass * speed, limit)), at, True)
+            self._slow_down(body)
+
+    def _slow_down(self, body):
+        """Small parts that are knocked turn by half a turn per frame and more: that looks like flicker"""
+        turns = _array(body.angvel)
+        if turns @ turns > self.s.whirl ** 2:
+            body.angvel = tuple(turns * (self.s.whirl / np.linalg.norm(turns)))
 
     def _out_of_the_way(self, normal):
         """Where to push what does not follow: pressed down onto something that stands it goes nowhere, so it is
@@ -345,7 +354,7 @@ class RapierEngine:
         return way / np.linalg.norm(way)
 
     def _brake(self, pose):
-        """Bodies that go to and fro on something, without getting anywhere, are damped until they get somewhere again"""
+        """Bodies that go to and fro on something without getting anywhere are damped until they get somewhere"""
         frames, more = self.s.brake
         owner = np.full(len(pose), -1)
         owner[list(self._owner)] = list(self._owner.values())

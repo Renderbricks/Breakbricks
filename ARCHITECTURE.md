@@ -65,8 +65,9 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
   30 are left for them. On large models strangers may share a colour with a partner and stay blind for each other until
   the partner is free (`nesting.blind` counts them; `model.json`).
 - **Calm** comes from several measured choices together (`EngineSettings`): no reused contacts, eight solver iterations,
-  simplified round pieces, a brake for bodies that rock on the spot, then the smoothing of whole chunks, each as one body. Judge a change over
-  several ways of the ball, never by one run: single runs differ threefold (`tests/blender/test_acceptance.py`).
+  simplified round pieces, a brake for bodies that rock on the spot, a limit for turning (small parts whirl like
+  flicker), then the smoothing of whole chunks, each as one body. Judge a change over several ways of the ball, never by
+  one run: single runs differ threefold (`tests/blender/test_acceptance.py`).
 - **No half-space as the floor:** hulls pass through Rapier's; flat obstacles are thick slabs.
 - **Child processes** for both long jobs: Blender stays usable and Esc always works. `bl/job.py` drives them; an operator
   is a generator that runs from a timer, or straight through in background mode. They report through

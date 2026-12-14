@@ -338,11 +338,23 @@ def test_a_control_pushes_as_hard_as_it_is_strong():
         assert out[-1, 0, 0] == pytest.approx(far, abs=2 if far else 0.5)
 
 
+def test_nothing_whirls_for_long():
+    engine = alone()
+    engine.set_velocity(0, (0, 0, 0), (0, 0, 120))
+    engine.step()
+    engine.frame_done()
+    before = engine.part_poses()
+    for _ in range(40):
+        engine.step()
+    assert 50 < np.degrees(poses.angle(engine.part_poses()[0, None, 3:], before[0, None, 3:]))[0] < 61
+
+
 def test_what_is_pressed_onto_the_floor_gets_out_of_the_way():
     """A ball that comes level meets a gentle slope: it presses it onto the floor, where friction holds it"""
     ball = pusher(("BALL", np.array([10.0])), led(40, [-40, 0, 14], [2, 0, 0]), 100.0)
     job = setup([[0, 0, 4.8]], frames=40, colliders=[FLOOR, ball])
-    job.pieces[0] = [np.array([[x, y, z] for y in (-8, 8) for x, z in ((-16, -4.8), (16, -4.8), (16, 6.8))], np.float32)]
+    slope = (-16, -4.8), (16, -4.8), (16, 6.8)
+    job.pieces[0] = [np.array([[x, y, z] for y in (-8, 8) for x, z in slope], np.float32)]
     out = simulate(job, plan_of(job))[0].astype(float)
     inside = []
     for k in range(40):
@@ -350,6 +362,14 @@ def test_what_is_pressed_onto_the_floor_gets_out_of_the_way():
         at = poses.rotate(out[k, 0, None, 3:], rim) + out[k, 0, :3]
         inside.append(10 - np.linalg.norm(at - ball.poses[k, :3], axis=1).min())
     assert max(inside) < 1.5
+
+
+def test_a_small_part_hit_at_its_edge_does_not_whirl():
+    """More than a third of a turn per frame looks like flicker"""
+    ball = pusher(("BALL", np.array([10.0])), led(20, [-40, 11, 100], [20, 0, 0]), 100.0)
+    job = setup([[0, 0, 100]], half=np.array([3.9, 15.9, 1.55]), frames=20, colliders=[ball], gravity=-100)
+    out = simulate(job, plan_of(job))[0].astype(float)
+    assert np.degrees(poses.angle(out[1:, 0, 3:], out[:-1, 0, 3:])).max() < 100 and out[-1, 0, 0] > 20
 
 
 def test_a_standing_control_carries():
