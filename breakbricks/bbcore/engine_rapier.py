@@ -12,18 +12,42 @@ _STANDS = R.InteractionGroups(_OBSTACLE, _PART | _OUTER)
 _SCALE = 0.01               # geometry questions: mm -> engine units of 10 cm, where its tolerances are at home
 
 
-def hull(points):
-    """Convex hull: its corner points and its planes (k, 4) with x . n + d <= 0 inside"""
+def _hull(points):
+    """(corners, triangles) of the convex hull; ValueError where the points have no volume"""
     points = np.asarray(points, float)
     middle = points.mean(0)
-    corners, faces = R.SharedShape.convex_hull((points - middle) * _SCALE).as_convex_polyhedron().to_trimesh()
-    corners, faces = np.asarray(corners, float) / _SCALE + middle, np.asarray(faces, np.int64)
+    try:
+        corners, faces = R.SharedShape.convex_hull((points - middle) * _SCALE).as_convex_polyhedron().to_trimesh()
+    except R.MeshConversionError as error:
+        raise ValueError("these points have no volume") from error
+    return np.asarray(corners, float) / _SCALE + middle, np.asarray(faces, np.int64)
+
+
+def hull(points):
+    """Convex hull: its corner points and its planes (k, 4) with x . n + d <= 0 inside"""
+    corners, faces = _hull(points)
     a, b, c = (corners[faces[:, k]] for k in range(3))
     normal = np.cross(b - a, c - a)
     size = np.linalg.norm(normal, axis=1)
     normal, a = normal[size > 1e-9] / size[size > 1e-9][:, None], a[size > 1e-9]
     normal *= np.where(((a - corners.mean(0)) * normal).sum(1) < 0, -1, 1)[:, None]
     return corners, np.concatenate([normal, -(a * normal).sum(1)[:, None]], 1)
+
+
+def hull_triangles(points):
+    """(t, 3, 3) the faces of the convex hull"""
+    corners, faces = _hull(points)
+    return corners[faces]
+
+
+def decomposition(vertices, triangles):
+    """[(k, 3) corners] convex pieces of a mesh; empty where the engine cannot take it apart"""
+    try:
+        shape = R.SharedShape.convex_decomposition(np.asarray(vertices, float) * _SCALE,
+                                                   np.asarray(triangles, np.uint32)).as_compound()
+        return [np.asarray(piece.as_convex_polyhedron().to_trimesh()[0], float) / _SCALE for _, piece in shape.shapes()]
+    except (R.MeshConversionError, ValueError, AttributeError):
+        return []
 
 
 def volume(points):

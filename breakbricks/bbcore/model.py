@@ -126,6 +126,23 @@ def read(scene, parts, table):
     return Model(scene, parts, table, names, np.array(geometry), bodies, wholes, matrix, placed, reason)
 
 
+def triangles(mesh):
+    """(t, 3) vertex numbers from the face list of the three.js JSON format 3: every face starts with its type, whose
+    bits say what follows (1 quad, 2 material, 4 face uv, 8 vertex uvs, 16 face normal, 32 vertex normals, 64 face
+    colour, 128 vertex colours)"""
+    faces, layers, out, i = mesh["faces"], len(mesh.get("uvs") or ()), [], 0
+    while i < len(faces):
+        kind = int(faces[i])
+        n = 4 if kind & 1 else 3
+        v = faces[i + 1:i + 1 + n]
+        out.append((v[0], v[1], v[2]))
+        if n == 4:
+            out.append((v[0], v[2], v[3]))
+        i += 1 + n + sum(size for bit, size in ((2, 1), (4, layers), (8, layers * n), (16, 1), (32, n), (64, 1), (128, n))
+                         if kind & bit)
+    return np.array(out, np.int64).reshape(-1, 3)
+
+
 def _unit(v):
     return v / np.linalg.norm(v)
 
