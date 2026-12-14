@@ -379,6 +379,25 @@ def test_the_weight_on_a_standing_part():
     assert engine.pressed(20.0).max() == 0
 
 
+def test_a_standing_part_gives_way_under_a_load():
+    """A stands, B hangs on it, a block is set down on B"""
+    for mass, hold, gives in ((5000.0, 10.0, True), (100.0, 10.0, False), (5000.0, 0.0, False)):
+        job = setup([[0, 0, 4.8], [25, 0, 14.5], [25, 0, 24.11]], frames=24)
+        job.mass[2] = mass
+        breaks = plan_of(job, [[0, 1]], [NEVER], [0])
+        breaks = replace(breaks, yields=np.array([False, True, True]), hold_n=hold)
+        results = []
+        for _ in range(2):
+            bonds = Bonds(breaks, 1)
+            simulate(job, bonds)
+            results.append((bonds.yielded, bonds.opened_at.tolist()))
+        assert results[0] == results[1]
+        yielded, opened = results[0]
+        assert [part for _, part in yielded] == ([1] if gives else [])
+        assert opened == ([yielded[0][0]] if gives else [NEVER]) and len(bonds.plan().frames) == 1 + (
+            gives and yielded[0][0] > 1)
+
+
 def test_the_raw_file_carries_the_plan_as_it_happened(tmp_path):
     job = setup([[0, 0, 100], [32, 0, 100], [64, 0, 100]], frames=12)
     breaks = plan_of(job, [[0, 1], [1, 2]], [NEVER, 5], [0])

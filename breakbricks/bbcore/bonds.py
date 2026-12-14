@@ -37,6 +37,7 @@ class Bonds:
         self.opened_at = np.full(len(breaks.pairs), NEVER, np.int64)
         self.yielded = []                           # (frame, part) in the order it happened
         self.loose = np.zeros(len(breaks.anchored), bool)
+        self._over = np.zeros(len(breaks.anchored), bool)      # pressed too hard at the last look
         self._ends = breaks.anchor_until[breaks.anchored]
         self._rows = []                             # (frame, labels, dynamic)
 
@@ -46,6 +47,23 @@ class Bonds:
         self.open |= rows
         self.opened_at[rows] = np.maximum(self.breaks.frame[rows], self.first)
         return bool(rows.any() or (self._ends == frame).any())
+
+    def give_way(self, force, frame):
+        """force: (n,) N on the standing parts. What is pressed harder than it holds, twice running, leaves with its
+        unit; one look alone may be the peak of a knock. True: the chunks have changed"""
+        b = self.breaks
+        over = (force > b.hold_n) & b.yields & ~self.loose
+        go, self._over = np.flatnonzero(over & self._over), over
+        for part in go.tolist():
+            if self.loose[part]:
+                continue                            # went with another one just now
+            mine = b.unit == b.unit[part]
+            rows = (mine[b.pairs[:, 0]] != mine[b.pairs[:, 1]]) & ~b.firm & ~self.open
+            self.open |= rows
+            self.opened_at[rows] = frame
+            self.loose |= mine
+            self.yielded.append((int(frame), part))
+        return len(go) > 0
 
     def groups(self, frame):
         """(chunk of every part, whether it moves) from this frame on"""

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import flicker
 from . import poses as P
 
 EASE_MM = 0.5                   # fastest correction per frame while a part settles onto the pose it is held on
@@ -25,6 +26,7 @@ class RepairSettings:
     rest_frames: int = 6        # for at least this many frames in a row: the part rests
     slide_mm: float = 2.0       # travel per frame below this, directly before the final rest, is after-slide
     slide: float = 0.5          # 0..1: share of the after-slide time that is kept
+    smooth: bool = True         # take out flicker first (flicker.py)
 
 
 def _calm_runs(calm, least):
@@ -128,8 +130,11 @@ def _stop(track, raw, v, radius, s):
     track[a + steps:] = raw[last]
 
 
-def repair(poses, rest, radius, s):
-    """A new array (frames, n, 7). rest: (n, 7) the poses of the unbroken model, radius: (n,) mm"""
+def repair(poses, rest, radius, s, record=None):
+    """A new array (frames, n, 7). rest: (n, 7) the poses of the unbroken model, radius: (n,) mm, record:
+    flicker.Record; without it flicker stays"""
+    if s.smooth and record is not None:
+        poses = flicker.smooth(poses, record)
     out = poses.copy()
     last = len(poses) - 1
     off = np.linalg.norm(poses[..., :3] - rest[..., :3], axis=-1) + P.angle(poses[..., 3:], rest[..., 3:]) * radius

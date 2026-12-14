@@ -15,6 +15,10 @@ from .chunks import Plan
 from .constants import FORMAT, EngineSettings
 
 
+PRESSED_STEPS = 10          # how often per frame the force on standing parts is looked at, at most
+LEAST = 0.25                # share of the force they hold below which a contact does not count
+
+
 class Outdated(ValueError):
     """The file was written by another version"""
 
@@ -86,6 +90,7 @@ def run(setup, bonds, engine, progress=None):
     labels, dynamic = bonds.groups(setup.frame_start)
     engine.regroup(labels, dynamic)
     moving = dynamic.copy()                                     # has a body that moves now, or had one
+    look, hold = max(1, round(setup.substeps / PRESSED_STEPS)), bonds.breaks.hold_n
     for k in range(frames):
         if k:
             paths = [(move, key, P.blend(path[k - 1][None], path[k][None], shares)) for move, key, path in led
@@ -94,6 +99,11 @@ def run(setup, bonds, engine, progress=None):
                 for move, key, path in paths:
                     move(key, path[step])
                 engine.step()
+                if hold > 0 and step % look == 0 and dynamic.any() and bonds.give_way(
+                        engine.pressed(LEAST * hold), setup.frame_start + k - 1):
+                    labels, dynamic = bonds.groups(setup.frame_start + k - 1)
+                    engine.regroup(labels, dynamic)
+                    moving |= dynamic
             pose, take = engine.frame_done(), free[moving[free]]
             out[k, take] = pose[take]
             if bonds.due(setup.frame_start + k):

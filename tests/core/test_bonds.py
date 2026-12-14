@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 from bbcore import chunks
 from bbcore.bonds import Bonds, known
@@ -59,3 +61,29 @@ def test_per_frame_gives_the_chunks_on_the_way_to_a_pose():
     labels, dynamic = chunks.per_frame(plan, 1, 40)
     assert labels.shape == (40, 3) and (labels[:30] == 0).all() and not dynamic[:30].any()
     assert (labels[30:] == [0, 0, 1]).all() and (dynamic[30:] == [False, False, True]).all()
+
+
+def test_what_is_pressed_twice_running_gives_way():
+    pairs = np.array([[0, 1], [1, 2], [2, 3]])
+    held = np.array([True, False, False, False])
+    breaks = replace(known(4, pairs, np.full(3, NEVER), held), unit=np.array([0, 1, 1, 2]), yields=~held, hold_n=10.0)
+
+    def after(breaks, *forces):
+        bonds = Bonds(breaks, 1)
+        bonds.groups(1)
+        said = [bonds.give_way(np.array(force, float), 7) for force in forces]
+        return bonds, said[-1]
+    hard, soft = [99, 12, 0, 0], [99, 3, 0, 0]
+    for forces in ([hard], [hard, soft, hard]):
+        bonds, said = after(breaks, *forces)
+        assert not said and not bonds.open.any() and not bonds.yielded
+    bonds, said = after(breaks, hard, hard)
+    assert said and bonds.open.tolist() == [True, False, True] and bonds.yielded == [(7, 1)]
+    assert bonds.opened_at.tolist() == [7, NEVER, 7]
+    labels, dynamic = bonds.groups(7)
+    assert labels[1] == labels[2] != labels[0] and dynamic.tolist() == [False, True, True, True]
+    assert not bonds.give_way(np.array(hard, float), 8)                         # it has gone already
+    bonds, _ = after(replace(breaks, firm=np.array([True, False, False])), hard, hard)
+    assert bonds.open.tolist() == [False, False, True]
+    bonds, said = after(replace(breaks, yields=np.zeros(4, bool)), hard, hard)
+    assert not said and not bonds.open.any()

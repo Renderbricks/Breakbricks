@@ -1,4 +1,7 @@
+from dataclasses import replace
+
 import numpy as np
+from bbcore import schedule
 from bbcore.constants import NEVER
 from bbcore.schedule import Volume, apply_overrides, release_frames
 
@@ -95,3 +98,28 @@ def test_a_turning_blade_misses_nothing():
     at_angle = np.radians(np.linspace(1, 59, 200))
     places = np.stack([60 * np.cos(at_angle), 60 * np.sin(at_angle), 0 * at_angle], 1)
     assert (release_frames(places, np.ones(200, bool), [Volume("BOX", world)], 1) < NEVER).all()
+
+
+def flying(radius, frames=40, **more):
+    world = np.tile(np.diag([radius, radius, radius, 1.0]), (frames, 1, 1))
+    world[:, 0, 3] = -20 + 2.0 * np.arange(frames)
+    return schedule.Volume("SPHERE", world, push=True, **more)
+
+
+def test_what_a_pushing_control_hits():
+    samples, first = np.array([[20.0, 0, 0], [24, 0, 0], [20, 90, 0]]), np.array([0, 2, 3])
+    centre, radius = np.array([[22.0, 0, 0], [20, 90, 0]]), np.array([3.0, 1.0])
+    for volume, want in ((flying(10), 16), (flying(10, delay=3), 19), (flying(0.8), NEVER),
+                         (replace(flying(10), push=False), NEVER), (flying(10, spread=9, seed=4), 16)):
+        assert schedule.hit_frames(samples, first, centre, radius, [volume], 1).tolist() == [want, NEVER]
+    assert (schedule.release_frames(samples, np.ones(3, bool), [flying(10)], 1) == NEVER).all()
+
+
+def test_a_hit_opens_what_holds_the_unit():
+    pairs, never = np.array([[0, 1], [1, 2], [2, 3]]), np.full(3, NEVER)
+    hit, firm = np.array([NEVER, 16, NEVER, NEVER]), np.zeros(3, bool)
+    units = np.array([0, 0, 1, 2])
+    assert schedule.break_frames(pairs, never, hit, units, firm).tolist() == [NEVER, 16, NEVER]
+    assert schedule.break_frames(pairs, never, hit, np.arange(4), firm).tolist() == [16, 16, NEVER]
+    assert schedule.break_frames(pairs, np.array([5, NEVER, NEVER]), hit, units, firm).tolist() == [5, 16, NEVER]
+    assert schedule.break_frames(pairs, never, hit, units, np.array([0, 1, 0], bool)).tolist() == [NEVER] * 3
