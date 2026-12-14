@@ -14,7 +14,7 @@ from breakbricks.bl import bake, scene
 
 # twice what _CLAUDE_/runs/261214_s02_real_model case C (19 s preparing, 5.3 s simulating) and 261214_s06_output needed
 LIMIT_S = 50
-FLOATING = 0.17                 # share of the parts the raw simulation left moving in the rest check of 261214_s04_repair
+FLOATING = 0.05                 # share of the parts the check of the last frame may mark; measured 2 of 254
 
 
 def lowest_vertex(ob):
@@ -59,7 +59,7 @@ def test_acceptance(raw, zmbx):
     case.activate(case.empty)
     bpy.ops.breakbricks.check_rest()
     floating = sum(ob.select_get() for ob in case.parts)
-    assert floating <= (FLOATING + 0.02) * 254
+    assert floating <= FLOATING * 254
     # nothing fell through the floor, nothing flew away
     low = np.array([lowest_vertex(ob) for ob in case.parts]) * scale
     ground = prepared.to_sim[2, 3] + (prepared.shapes.box_min @ np.abs(prepared.to_sim[2, :3])).min()

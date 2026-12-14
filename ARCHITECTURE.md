@@ -50,6 +50,9 @@ All files lie in `//breakbricks/<model>/` beside the .blend. Only settings and h
 - **Child processes** for both long jobs: Blender stays usable and Esc always works. `bl/job.py` drives them; an operator
   is a generator that runs from a timer, or straight through in background mode. They report through
   `progress.json` and stop when a file `cancel` appears.
+- **Whose keys, whose simulation.** Keys are ours where a part carries `bb_fingerprint`; our Actions carry `breakbricks`, and
+  only what nobody uses any more is removed, because copied models share Actions. `raw.json` and the Empty (`bb_run`) carry the
+  same id: after undo, or beside another version of the .blend, *Apply* refuses instead of writing a foreign result.
 - **`bbcore` never imports bpy**, `bl` never computes physics. `bbcore/engine.py` is the seam for another engine.
 
 ## Building and checking

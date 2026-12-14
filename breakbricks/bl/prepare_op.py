@@ -77,6 +77,7 @@ class BREAKBRICKS_OT_prepare(job.JobOperator, bpy.types.Operator):
     moved, added or deleted"""
     bl_idname = "breakbricks.prepare"
     bl_label = "Prepare"
+    bl_options = {"REGISTER", "UNDO"}
     title = "Prepare"
 
     @classmethod

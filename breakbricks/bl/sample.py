@@ -7,9 +7,11 @@ from ..bbcore import poses as P
 from ..bbcore.schedule import Volume
 from ..bbcore.simulate import Collider
 from . import bake
+from . import scene as model_scene
 from .job import UserError
 
 SLAB_MM = 500.0                 # a flat obstacle is this thick, so that nothing is pressed through it
+MANY_FACES = 20_000             # beyond this nobody asks whether a mesh is convex: its triangles do as well
 
 
 @dataclass
@@ -37,16 +39,32 @@ def obstacles(empty, scene):
     return list(out.values())
 
 
+def switched_off(ob):
+    """Disabled in viewports: Blender does not work out where it is"""
+    return ob.hide_viewport or all(collection.hide_viewport for collection in ob.users_collection)
+
+
+def on(objects, notes):
+    """Without the objects that are switched off; they are named"""
+    for ob in objects:
+        if switched_off(ob):
+            notes.append(f"{ob.name} is disabled in viewports and left out")
+    return [ob for ob in objects if not switched_off(ob)]
+
+
 def sample(context, prepared, first, last):
     """Generator (job.py) that returns Sampled"""
     scene, empty = context.scene, prepared.empty
     to_sim = np.diag([prepared.mm, prepared.mm, prepared.mm, 1.0])
-    control, block = controls(empty), obstacles(empty, scene)
+    out, shapes = Sampled(), {}
+    control, block = (on(found, out.notes) for found in (controls(empty), obstacles(empty, scene)))
     hand = {n: ob for n, ob in enumerate(prepared.objects) if bake.is_hand(ob)}
+    off = [ob.name for ob in hand.values() if switched_off(ob) and model_scene.animated(ob)]
+    if off:
+        raise UserError(f"{off[0]} is moved by hand but disabled in viewports: its motion cannot be read")
     watched = [empty, *control, *block, *hand.values()]
     frames = last - first + 1
     seen = np.empty((frames, len(watched), 4, 4))
-    out, shapes = Sampled(), {}
     now = scene.frame_current, scene.frame_subframe
     try:
         for k in range(frames):
@@ -117,9 +135,10 @@ def ball_points(n=96):
 
 
 def split_rigid(world):
-    """The matrices without their scale"""
+    """The matrices without their scale and, where they mirror, with the x axis turned round: always a rotation"""
     out = world.copy()
     out[..., :3, :3] /= np.maximum(np.linalg.norm(out[..., :3, :3], axis=-2, keepdims=True), 1e-30)
+    out[..., :3, 0] *= np.where(np.linalg.det(out[..., :3, :3]) < 0, -1, 1)[..., None]
     return out
 
 
@@ -148,8 +167,10 @@ def mesh_shape(evaluated, world, middle):
         return None
     points, faces = points.reshape(-1, 3).astype(float), faces.reshape(-1, 3)
     points = points * np.linalg.norm(world[:3, :3], axis=0)
+    if np.linalg.det(world[:3, :3]) < 0:            # what split_rigid takes out of the rotation
+        points[:, 0] *= -1
     centre = points.mean(0)
-    _, size, axes = np.linalg.svd(points - centre, full_matrices=True)
+    axes = np.linalg.svd(points - centre, full_matrices=False)[2]
     reach = np.abs((points - centre) @ axes.T).max(0)
     if reach[2] < 0.01:                             # flat, mm
         normal = axes[2]
@@ -157,12 +178,11 @@ def mesh_shape(evaluated, world, middle):
         if (middle - (place[:3, :3] @ centre + place[:3, 3])) @ (place[:3, :3] @ normal) > 0:
             normal = -normal
         return "HULL", np.concatenate([points, points + normal * SLAB_MM])
-    if _closed(faces):
+    if len(faces) <= MANY_FACES and _closed(faces):
         _corners, planes = engine_rapier.hull(points[np.unique(faces)])
         middles = points[faces].mean(1)             # on a convex body every face lies in a plane of the hull
-        near = [np.abs(middles[k:k + 1000] @ planes[:, :3].T + planes[:, 3]).min(1).max()
-                for k in range(0, len(middles), 1000)]
-        if max(near) < 1e-3 * reach.max():
+        if all(np.abs(middles[k:k + 1000] @ planes[:, :3].T + planes[:, 3]).min(1).max() < 1e-3 * reach.max()
+               for k in range(0, len(middles), 1000)):
             return "HULL", points[np.unique(faces)]
     return "MESH", (points, faces)
 

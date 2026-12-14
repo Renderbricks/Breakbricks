@@ -34,14 +34,21 @@ def model_of(ob):
 
 
 def active_model(context):
-    """The model the panel works on: the active object's; with a control object or anything else active, the only
-    prepared model of the scene"""
-    found = model_of(context.active_object) if context.active_object else None
+    """The model the panel works on: the active object's; with a control object or an obstacle active the one it works
+    on; else the one other selected objects belong to, or the only prepared model of the scene"""
+    active = context.active_object
+    found = model_of(active) if active else None
     if found is None:
         prepared = [ob for ob in context.scene.objects if ob.type == "EMPTY" and ob.breakbricks.folder]
-        mine = [ob for ob in prepared if context.active_object is not None and ob.breakbricks.controls is not None
-                and context.active_object.name in ob.breakbricks.controls.objects]
-        found = mine[0] if mine else prepared[0] if len(prepared) == 1 else None
+        if len(prepared) == 1:
+            return prepared[0]
+        selected = {model_of(ob) for ob in context.selected_objects} - {None}
+        if len(selected) == 1:
+            return selected.pop()
+        mine = [ob for ob in prepared if active is not None and any(
+            entry is not None and active.name in entry.all_objects
+            for entry in (ob.breakbricks.controls, *(c.collection for c in ob.breakbricks.colliders)))]
+        found = mine[0] if len(mine) == 1 else None
     return found
 
 
@@ -85,6 +92,13 @@ def name_folder(empty):
     empty.breakbricks.folder = name
 
 
+def original_of(empty):
+    """The model a copy shares its folder with, or None. Blender numbers copies, so the original's name is shorter"""
+    same = [ob for ob in bpy.data.objects if ob.type == "EMPTY" and ob.breakbricks.folder == empty.breakbricks.folder]
+    first = min(same, key=lambda ob: (len(ob.name), ob.name))
+    return first if first != empty else None
+
+
 @dataclass
 class Prepared:
     """What Prepare left on the disk, and the objects it belongs to"""
@@ -106,6 +120,9 @@ class Prepared:
 def load(empty):
     """Prepared, or UserError with what to do"""
     folder = folder_of(empty)
+    original = original_of(empty)
+    if original is not None:
+        raise UserError(f"{empty.name} is a copy of {original.name}: press Prepare once, so that it gets its own data")
     try:
         with open(os.path.join(folder, "model.json"), encoding="utf-8") as handle:
             info = json.load(handle)

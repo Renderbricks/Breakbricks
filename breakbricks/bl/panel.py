@@ -41,6 +41,8 @@ class BREAKBRICKS_PT_main(bpy.types.Panel):
         empty = scene.active_model(context)
         if empty is None:
             self.layout.label(text="Select a part of a Mecabricks model", icon="INFO")
+            if sum(ob.type == "EMPTY" and bool(ob.breakbricks.folder) for ob in context.scene.objects) > 1:
+                self.layout.label(text="For an obstacle: a part first, then the obstacle")
             return
         layout = self.layout.column()
         layout.enabled = not State.running

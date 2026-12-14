@@ -5,6 +5,7 @@ locked is never overwritten: a fingerprint of the curves as Breakbricks wrote th
 import hashlib
 import json
 import os
+import uuid
 from dataclasses import dataclass, replace
 
 import bpy
@@ -17,6 +18,8 @@ from . import scene
 from .job import State, UserError
 
 LOCKED, MARK = "bb_locked", "bb_fingerprint"
+OURS = "breakbricks"                    # on an Action we made; copies of it carry it too
+RUN = "bb_run"                          # on the Empty: the simulation its keys come from
 CHANNELS = [("location", k) for k in range(3)] + [("rotation_quaternion", k) for k in range(4)]
 
 
@@ -38,14 +41,18 @@ def curves_of(ob):
 
 
 def fingerprint(ob):
-    """Hash over all keys of an object's curves"""
+    """Hash over all keys of an object's curves. Handles are left out: they only count where the interpolation is no
+    longer ours, and that is in it"""
     digest = hashlib.sha1()
     for curve in curves_of(ob):
         points = curve.keyframe_points
         values = np.empty(2 * len(points), np.float32)
         points.foreach_get("co", values)
-        digest.update(f"{curve.data_path}[{curve.array_index}]{len(curve.modifiers)}{curve.mute}".encode())
-        digest.update(values.tobytes())
+        kinds = np.empty(len(points), np.int32)
+        points.foreach_get("interpolation", kinds)
+        digest.update(f"{curve.data_path}[{curve.array_index}]{len(curve.modifiers)}{curve.mute}{curve.extrapolation}"
+                      .encode())
+        digest.update(values.tobytes() + kinds.tobytes())
     return digest.hexdigest()
 
 
@@ -60,29 +67,39 @@ def is_hand(ob):
 
 
 def our_action(empty):
-    name = empty.get("bb_action")
-    return bpy.data.actions.get(name) if name else None
+    """The Action of ours that only parts of this model use, or None. A copied model may still share the one of the
+    original, so nothing but the use tells whose it is"""
+    family = {empty, *empty.children}
+    for ob in empty.children:
+        action = ob.animation_data.action if ob.animation_data else None
+        if action is not None and OURS in action:
+            if all(user in family for slot in action.slots for user in slot.users()):
+                return action
+    return None
 
 
-def clear(empty, objects):
-    """Take our keys off these parts and put them back to rest"""
-    action = our_action(empty)
-    mine = {ob for ob in objects if ob.animation_data and ob.animation_data.action == action and action}
-    everything = action is not None and all(
-        ob in mine for ob in empty.children if ob.animation_data and ob.animation_data.action == action)
-    slots = [ob.animation_data.action_slot for ob in mine] if not everything else []
+def clear(objects):
+    """Take our keys off these parts and put them back to rest. What others still use of our Actions - locked parts, a
+    copy of the model - stays"""
+    freed = {}                                                      # Action -> slots
     for ob in objects:
-        if ob in mine:
+        if MARK in ob:
+            data = ob.animation_data
+            if data is not None and data.action is not None and OURS in data.action and data.action_slot is not None:
+                freed.setdefault(data.action, set()).add(data.action_slot.handle)
             ob.animation_data_clear()
+            del ob[MARK]
         if scene.REST in ob:
             scene.put_to_rest(ob)
-        if MARK in ob:
-            del ob[MARK]
-    if everything:
-        bpy.data.actions.remove(action)
-    for slot in slots:
-        if slot is not None:
-            action.slots.remove(slot)
+            del ob[scene.REST]                                      # from here on it stands where the artist puts it
+    for action, handles in freed.items():
+        unused = [slot for slot in action.slots if not slot.users()]
+        if len(unused) == len(action.slots):
+            bpy.data.actions.remove(action)
+            continue
+        for slot in unused:
+            if slot.handle in handles:
+                action.slots.remove(slot)
 
 
 def own_channels(prepared, world):
@@ -123,7 +140,7 @@ def write(prepared, poses, first):
     State.no_return = True                                          # from here on Esc would leave half a result
     for n in np.flatnonzero(hand):
         objects[n][LOCKED] = True
-    clear(empty, [ob for n, ob in enumerate(objects) if not hand[n]])
+    clear([ob for n, ob in enumerate(objects) if not hand[n]])
     step = (poses[1:] != poses[:-1]).any(-1)                        # (frames - 1, n)
     stands = (poses == rest_pose(prepared, poses.dtype)).all((0, 2))
     numbers = np.flatnonzero(~hand & ~stands)
@@ -133,7 +150,7 @@ def write(prepared, poses, first):
     action = our_action(empty)
     if action is None:
         action = bpy.data.actions.new("BB " + empty.name)
-        empty["bb_action"] = action.name
+        action[OURS] = 1
         action.layers.new("Breakbricks").strips.new(type="KEYFRAME")
     strip = action.layers[0].strips[0]
     for at in range(0, len(numbers), 50):
@@ -178,10 +195,12 @@ def _key(ob, action, strip, first, channels):
 
 # -- the raw simulation and its repair ------------------------------------------------------------------------------
 def keep_raw_info(prepared, first):
-    """What the raw poses belong to: the sim space they were made in"""
+    """What the raw poses belong to: the sim space they were made in, and the state of the scene"""
+    run = uuid.uuid4().hex
     with open(os.path.join(prepared.folder, "raw.json"), "w", encoding="utf-8") as handle:
         json.dump({"empty": prepared.empty_world.tolist(), "to_sim": prepared.to_sim.tolist(),
-                   "first": first}, handle)
+                   "first": first, "run": run}, handle)
+    prepared.empty[RUN] = run
 
 
 def load_raw(prepared):
@@ -193,6 +212,9 @@ def load_raw(prepared):
             info = json.load(handle)
     except (OSError, ValueError) as error:
         raise UserError("There is no simulation yet: press Simulate") from error
+    if info.get("run") != prepared.empty.get(RUN):
+        raise UserError("The simulation beside this file was made in another version of the scene, or was undone: "
+                        "press Simulate")
     then = np.array(info["empty"])
     return replace(prepared, empty_world=then, to_sim=np.array(info["to_sim"]),
                    rest_world=then @ np.linalg.solve(prepared.empty_world, prepared.rest_world)), poses, first
@@ -223,15 +245,10 @@ def restore(empty, hand=False):
     parts = [ob for ob in empty.children if scene.ORDINAL in ob and (hand or not is_hand(ob))]
     touched = [ob for ob in parts if scene.REST in ob or scene.animated(ob)]
     for ob in touched:
-        if hand and scene.animated(ob) and ob.animation_data.action != our_action(empty):
-            if scene.REST not in ob:
-                continue                        # never ours: its animation is not ours to delete
-            ob.animation_data_clear()
+        if scene.REST not in ob and scene.animated(ob):
+            continue                            # never ours: its animation is not ours to delete
         if LOCKED in ob:
             del ob[LOCKED]
-    clear(empty, touched)
-    for ob in touched:
-        if scene.REST in ob:
-            del ob[scene.REST]
+    clear(touched)
     empty.breakbricks.result = ""
     return len(touched)

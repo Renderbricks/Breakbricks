@@ -69,3 +69,29 @@ def test_override_beats_volume():
     pairs = np.array([[0, 1], [0, 1], [1, 2]])
     assert apply_overrides(np.array([5, 6, 7]), pairs, {(0, 1): NEVER}).tolist() == [NEVER, NEVER, 7]
     assert apply_overrides(np.array([5, 6, 7]), pairs, {(1, 0): 3}).tolist() == [3, 3, 7]
+
+
+def test_a_fast_volume_misses_nothing_on_its_way():
+    """At any speed and any place between two frames"""
+    places = np.stack([np.linspace(11, 29, 400), np.zeros(400), np.zeros(400)], 1)
+    for size, shape in (((0.1, 5, 5), "BOX"), ((0.5, 0.5, 0.5), "SPHERE")):
+        found = release_frames(places, np.ones(400, bool), [moving([10.0, 20.0, 30.0], size, shape)], 1)
+        assert (found == np.where(places[:, 0] <= 20 + size[0], 2, 3)).all(), shape
+
+
+def test_a_fast_volume_does_not_reach_beside_its_way():
+    found = release_frames(np.array([[15, 5.1, 0], [15, 4.9, 0], [36, 0, 0]], float), np.ones(3, bool),
+                           [moving([10.0, 30.0], (5, 5, 5))], 1)
+    assert found.tolist() == [NEVER, 2, NEVER]
+
+
+def test_a_turning_blade_misses_nothing():
+    """A thin blade, 200 mm long, turns by 60 degrees within a frame"""
+    angle = np.radians([0, 60])
+    world = np.tile(np.eye(4), (2, 1, 1))
+    world[:, 0, 0], world[:, 1, 0], world[:, 0, 1], world[:, 1, 1] = (np.cos(angle), np.sin(angle), -np.sin(angle),
+                                                                     np.cos(angle))
+    world[:, :3, :3] = world[:, :3, :3] @ np.diag([100, 1, 10])
+    at_angle = np.radians(np.linspace(1, 59, 200))
+    places = np.stack([60 * np.cos(at_angle), 60 * np.sin(at_angle), 0 * at_angle], 1)
+    assert (release_frames(places, np.ones(200, bool), [Volume("BOX", world)], 1) < NEVER).all()

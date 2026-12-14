@@ -218,6 +218,7 @@ class BREAKBRICKS_OT_fasten(PartOperator, bpy.types.Operator):
 class _Border(PartOperator):
     """Sets the break frame of every connection between selected and other parts"""
     bl_options = {"REGISTER", "UNDO"}
+    inside = False                  # also the connections among the selected parts
 
     def execute(self, context):
         empty, parts = self.selected(context)
@@ -229,9 +230,10 @@ class _Border(PartOperator):
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
         mine = {int(ob[scene.ORDINAL]) for ob in parts}
-        border = {tuple(pair) for pair in pairs if (pair[0] in mine) != (pair[1] in mine)}
+        border = {tuple(pair) for pair in pairs if (pair[0] in mine) != (pair[1] in mine)
+                  or self.inside and pair[0] in mine}
         if not border:
-            self.report({"ERROR"}, "The selection is not connected to anything else")
+            self.report({"ERROR"}, "The selection is not connected to anything" + ("" if self.inside else " else"))
             return {"CANCELLED"}
         kept = [e for e in entries_of(empty, "bb_break") if tuple(e[:2]) not in border]
         empty["bb_break"] = json.dumps(sorted(kept + [[*pair, self.value(context)] for pair in border],
@@ -262,6 +264,7 @@ class BREAKBRICKS_OT_keep(_Border, bpy.types.Operator):
     """The selected parts never come off what they are connected to, whatever touches them"""
     bl_idname = "breakbricks.keep"
     bl_label = "Never Release"
+    inside = True
 
     def value(self, context):
         return "never"
