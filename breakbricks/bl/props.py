@@ -33,6 +33,7 @@ class BreakbricksModel(bpy.types.PropertyGroup):
     """On the Empty of a model"""
     zmbx_path: StringProperty(name="File", subtype="FILE_PATH", options={"PATH_SUPPORTS_BLEND_RELATIVE"},
                               description="The .zmbx file this model was imported from")
+    zmbx_found: StringProperty(description="That path and the full path of the file, as the last Prepare found it")
     folder: StringProperty(description="Name of this model's folder below //breakbricks/")
     auto_fasten: BoolProperty(
         name="Fasten loose parts", default=True,

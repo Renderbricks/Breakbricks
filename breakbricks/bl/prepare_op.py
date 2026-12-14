@@ -15,12 +15,23 @@ def translate(pairs_json, new_number):
                        if e[0] in new_number and e[1] in new_number])
 
 
+def model_file(settings):
+    """The .zmbx file as a full path. Save As into another folder leaves a relative path pointing nowhere (Blender turns
+    only its own paths): then the place where the last Prepare found the file counts, unless the path was changed."""
+    path = os.path.abspath(bpy.path.abspath(settings.zmbx_path))
+    if not os.path.isfile(path) and settings.zmbx_found:
+        stored, found = json.loads(settings.zmbx_found)
+        if stored == settings.zmbx_path:
+            return found if os.path.isfile(found) else path
+    return path
+
+
 def work(context, empty):
     """Generator (job.py)"""
     settings = empty.breakbricks
     if not bpy.data.filepath:
         raise job.UserError("Save the .blend file first: Breakbricks keeps its data beside it")
-    path = os.path.abspath(bpy.path.abspath(settings.zmbx_path))
+    path = model_file(settings)
     if not settings.zmbx_path or not os.path.isfile(path):
         raise job.UserError(f"Name the .zmbx file of the model. There is no file {path if settings.zmbx_path else ''}")
     objects, ordinal, by_name = scene.find_parts(empty)
@@ -62,6 +73,7 @@ def work(context, empty):
     for number, ob in enumerate(objects):
         ob[scene.ORDINAL] = number
     settings.zmbx_path = bpy.path.relpath(path) if _same_drive(path) else path
+    settings.zmbx_found = json.dumps([settings.zmbx_path, path])
     others = sum(ob.type == "MESH" for ob in empty.children) - len(objects)
     settings.summary = json.dumps({**{k: info[k] for k in ("parts", "with_data", "fastened", "connections", "groups")},
                                    "loose": len(info["loose"]), "moved": len(info["moved"]), "left_out": others})

@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 
 import bpy
 import local
@@ -115,6 +116,19 @@ def test_paths_are_stored_relative(case, tmp_path, zmbx):
     same_drive = os.path.splitdrive(zmbx)[0].lower() == os.path.splitdrive(bpy.data.filepath)[0].lower()
     assert case.settings.zmbx_path.startswith("//") == same_drive
     assert os.path.isfile(bpy.path.abspath(case.settings.zmbx_path)) and not os.path.isabs(case.settings.folder)
+
+
+def test_save_as_into_another_folder_keeps_the_model_file(case, tmp_path, zmbx):
+    """Blender does not turn relative paths in properties of add-ons when a file is saved elsewhere"""
+    deeper = tmp_path / "a" / "b" / "c"
+    deeper.mkdir(parents=True)
+    assert prepare(case, shutil.copy(zmbx, str(tmp_path / "model.zmbx"))) is None
+    assert case.settings.zmbx_path.startswith("//")         # same drive
+    bpy.ops.wm.save_as_mainfile(filepath=str(deeper / "moved.blend"))
+    assert bpy.ops.breakbricks.prepare() == {"FINISHED"}
+    assert os.path.isfile(bpy.path.abspath(case.settings.zmbx_path))
+    case.settings.zmbx_path = "//typed_wrong.zmbx"          # only an untouched path is looked up again
+    assert "typed_wrong.zmbx" in refused(bpy.ops.breakbricks.prepare)
 
 
 def test_unsaved_blend_is_refused(raw, zmbx):
