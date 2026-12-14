@@ -20,7 +20,11 @@ def _hull(points):
         corners, faces = R.SharedShape.convex_hull((points - middle) * _SCALE).as_convex_polyhedron().to_trimesh()
     except R.MeshConversionError as error:
         raise ValueError("these points have no volume") from error
-    return np.asarray(corners, float) / _SCALE + middle, np.asarray(faces, np.int64)
+    corners, faces = np.asarray(corners, float) / _SCALE + middle, np.asarray(faces, np.int64)
+    a, b, c = (corners[faces[:, k]] - corners[0] for k in range(3))
+    if abs((a * np.cross(b, c)).sum()) < 1e-9:
+        raise ValueError("these points have no volume")
+    return corners, faces
 
 
 def hull(points):

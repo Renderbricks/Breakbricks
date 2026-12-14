@@ -32,6 +32,25 @@ def test_connection_points_lie_in_their_own_part(galaxy):
 
 
 @pytest.mark.models
+def test_studs_stand_on_their_part_once_each(galaxy):
+    studs = galaxy.studs[galaxy.geometry[galaxy.names.index("3001.json")]]
+    assert studs.shape == (8, 6) and np.allclose(studs[:, 3:], [0, 1, 0])
+    top = galaxy.bodies[galaxy.geometry[galaxy.names.index("3001.json")]][:, 1].max()
+    assert np.allclose(studs[:, 1], top, atol=0.2)
+    step = np.linalg.norm(studs[:, None, :3] - studs[None, :, :3], axis=2) + 99 * np.eye(8)
+    assert np.allclose(step.min(1), 8, atol=0.1)
+    for s in galaxy.studs:
+        assert s.shape[1:] == (6,) and np.allclose(np.linalg.norm(s[:, 3:], axis=1), 1)
+
+
+@pytest.mark.models
+def test_every_geometry_has_its_triangles(galaxy):
+    for vertices, triangles in galaxy.faces:
+        assert len(triangles) and triangles.min() >= 0 and triangles.max() < len(vertices)
+    assert len(galaxy.faces) == len(galaxy.studs) == len(galaxy.bodies)
+
+
+@pytest.mark.models
 @pytest.mark.engine
 def test_shapes_do_not_overlap_and_loose_parts_are_fastened(galaxy):
     from bbcore import engine_rapier as engine

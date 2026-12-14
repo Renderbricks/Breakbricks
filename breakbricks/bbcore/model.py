@@ -24,6 +24,8 @@ class Model:
     geometry: np.ndarray    # (n,) index into bodies
     bodies: list            # per geometry: (k, 3) vertices without studs in the part's own frame, mm
     wholes: list            # per geometry: the vertices with all studs
+    faces: list             # per geometry: (vertices (k, 3), triangles (t, 3)) of the whole mesh
+    studs: list             # per geometry: (s, 6) foot and unit axis in the part's own frame
     matrix: np.ndarray      # (n, 4, 4) part frame -> model space
     points: tuple           # net.placed_points: owner, start, axis, length, connector, kind
     reason: np.ndarray      # net.placed_points: why a part has no points
@@ -96,7 +98,7 @@ def read(scene, parts, table):
     for k, c in enumerate(connector):
         if c[0] == "SNAP_CYL" and c[1] == "M" and abs(length[k] - 4) < 0.6 and {s[1] for s in c[2]} == {6.0}:
             by_part.setdefault(int(owner[k]), []).append(k)
-    names, geometry, bodies, wholes, seen = [], [], [], [], {}
+    names, geometry, bodies, wholes, faces, stands, seen = [], [], [], [], [], [], {}
     for i, part in enumerate(scene["parts"]):
         if convert.is_flexible(part):               # bent in Mecabricks: the part brings its own mesh
             key, mesh, extras = part["id"], part["geometry"], {}
@@ -112,18 +114,27 @@ def read(scene, parts, table):
             # studs modelled into the mesh: where the table has one, and under every logo
             back = np.linalg.inv(matrix[i])
             turn = back[:3, :3]
-            studs = [(turn @ (start[k] * N.LDU_TO_MM) + back[:3, 3], _unit(turn @ (axis[k] * N.LDU_TO_MM)))
+            known = [(turn @ (start[k] * N.LDU_TO_MM) + back[:3, 3], _unit(turn @ (axis[k] * N.LDU_TO_MM)))
                      for k in by_part.get(i, ())]
-            for logo in extras.get("logos", ()):
-                up = _matrix(logo["transform"]["quaternion"])[:, 1]
-                studs.append((np.array(logo["transform"]["position"], float) - 1.8 * up, up))
+            logos, knobs = ([(np.array(x["transform"]["position"], float), _matrix(x["transform"]["quaternion"]))
+                             for x in extras.get(name, ())] for name in ("logos", "knobs"))
+            logos = [(at - 1.8 * turned[:, 1], turned[:, 1]) for at, turned in logos]
             vertices = np.array(mesh["vertices"], float).reshape(-1, 3)
-            bodies.append(S.strip_studs(vertices, studs))
-            rings = [STUD_RING @ _matrix(knob["transform"]["quaternion"]).T + knob["transform"]["position"]
-                     for knob in extras.get("knobs", ())]
-            wholes.append(np.concatenate([vertices, *rings]))
+            bodies.append(S.strip_studs(vertices, known + logos))
+            wholes.append(np.concatenate([vertices, *(STUD_RING @ turned.T + at for at, turned in knobs)]))
+            faces.append((vertices, triangles(mesh)))
+            stands.append(_one_per_place(logos + [(at, turned[:, 1]) for at, turned in knobs] + known))
         geometry.append(seen[key])
-    return Model(scene, parts, table, names, np.array(geometry), bodies, wholes, matrix, placed, reason)
+    return Model(scene, parts, table, names, np.array(geometry), bodies, wholes, faces, stands, matrix, placed, reason)
+
+
+def _one_per_place(studs, apart=1.0):
+    """(s, 6) foot and axis; the logo, the knob and the table tell of the same stud: the first one counts"""
+    out = []
+    for foot, up in studs:
+        if all(np.linalg.norm(foot - other[:3]) > apart for other in out):
+            out.append(np.r_[foot, up])
+    return np.array(out).reshape(-1, 6)
 
 
 def triangles(mesh):
@@ -138,8 +149,8 @@ def triangles(mesh):
         out.append((v[0], v[1], v[2]))
         if n == 4:
             out.append((v[0], v[2], v[3]))
-        i += 1 + n + sum(size for bit, size in ((2, 1), (4, layers), (8, layers * n), (16, 1), (32, n), (64, 1), (128, n))
-                         if kind & bit)
+        extras = (2, 1), (4, layers), (8, layers * n), (16, 1), (32, n), (64, 1), (128, n)
+        i += 1 + n + sum(size for bit, size in extras if kind & bit)
     return np.array(out, np.int64).reshape(-1, 3)
 
 
