@@ -8,7 +8,8 @@ Discord, the connection data of LDCad from the maintainer.
 
 ## Rules of work
 
-- Nothing is designed or built yet. Start with the design dialogue, not with code.
+- Version 0.1.0 is built (14.12.2026) after `_CLAUDE_\design\261213_Breakbricks_Konzept.md`; `ARCHITECTURE.md` explains it.
+  Larger additions (breaking on impact, moving models) start with the design dialogue, not with code.
 - **Snap data exists already – do not write a second reader.** `editor\renderbricks_editor\ldraw_snap.py` and
   `points.py` in `F:\_GitHub_\Renderbricks\260925_Renderbricks` read the LDCad Shadow Library. Changes there go as a
   handover to that project.
