@@ -157,9 +157,17 @@ def mesh_shape(evaluated, world, middle):
         if (middle - (place[:3, :3] @ centre + place[:3, 3])) @ (place[:3, :3] @ normal) > 0:
             normal = -normal
         return "HULL", np.concatenate([points, points + normal * SLAB_MM])
-    _corners, planes = engine_rapier.hull(points)
-    used = points[np.unique(faces)]
-    off = np.abs(used @ planes[:, :3].T + planes[:, 3]).min(1) if len(planes) * len(used) < 5_000_000 else np.ones(1)
-    if off.max() < 1e-3 * reach.max():
-        return "HULL", used
+    if _closed(faces):
+        _corners, planes = engine_rapier.hull(points[np.unique(faces)])
+        middles = points[faces].mean(1)             # on a convex body every face lies in a plane of the hull
+        near = [np.abs(middles[k:k + 1000] @ planes[:, :3].T + planes[:, 3]).min(1).max()
+                for k in range(0, len(middles), 1000)]
+        if max(near) < 1e-3 * reach.max():
+            return "HULL", points[np.unique(faces)]
     return "MESH", (points, faces)
+
+
+def _closed(faces):
+    """Every edge has two faces"""
+    edges = np.sort(np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]), axis=1)
+    return bool((np.unique(edges, axis=0, return_counts=True)[1] == 2).all())

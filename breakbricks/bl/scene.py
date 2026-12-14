@@ -154,7 +154,8 @@ def remember_rest(ob):
     if REST not in ob:
         ob[REST] = {"mode": ob.rotation_mode, "location": list(ob.location), "euler": list(ob.rotation_euler),
                     "quaternion": list(ob.rotation_quaternion), "axis": list(ob.rotation_axis_angle),
-                    "delta_quaternion": list(ob.delta_rotation_quaternion)}
+                    "delta_quaternion": list(ob.delta_rotation_quaternion),
+                    "matrix": [value for row in ob.matrix_basis for value in row]}
 
 
 def put_to_rest(ob):
@@ -179,18 +180,5 @@ def delta_rotation(ob, mode):
 
 def rest_local(ob):
     """The unbroken part's transform below its Empty"""
-    if REST not in ob:
-        return ob.matrix_parent_inverse @ ob.matrix_basis
-    rest = ob[REST]
-    mode = rest["mode"]
-    if mode == "QUATERNION":
-        own = Quaternion(rest["quaternion"]).normalized()
-    elif mode == "AXIS_ANGLE":
-        angle, *axis = rest["axis"]
-        own = Quaternion(axis, angle)
-    else:
-        from mathutils import Euler
-        own = Euler(rest["euler"], mode).to_quaternion()
-    size = [a * b for a, b in zip(ob.scale, ob.delta_scale, strict=True)]
-    place = [a + b for a, b in zip(rest["location"], ob.delta_location, strict=True)]
-    return ob.matrix_parent_inverse @ Matrix.LocRotScale(place, delta_rotation(ob, mode) @ own, size)
+    own = ob.matrix_basis if REST not in ob else Matrix(np.reshape(ob[REST]["matrix"], (4, 4)).tolist())
+    return ob.matrix_parent_inverse @ own
