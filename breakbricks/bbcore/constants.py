@@ -26,6 +26,6 @@ class EngineSettings:
     brake: tuple[int, float] = (4, 100.0)   # frames, 1/s: damping for a body that moves to and fro on the spot
     whirl: float = 25.0                     # rad/s: no part turns faster, 60 degrees per frame
     push_rate: float = 0.05                 # share of its depth per step by which a control pushes a part out ...
-    push_speed: float = 1000.0              # ... but not faster than this, mm/s
+    push_speed: float = 600.0               # ... but not faster than this, mm/s
     jammed_steps: int = 5                   # so long may a pushed part not follow, then it is pushed level ...
     jammed_up: float = 0.5                  # ... and up by this share
