@@ -1,0 +1,23 @@
+schema_version = "1.0.0"
+id = "breakbricks"
+version = "0.1.0"
+name = "Breakbricks"
+tagline = "Break LEGO models at their real connections, under control"
+maintainer = "Renderbricks"
+type = "add-on"
+website = "https://github.com/Renderbricks/Breakbricks"
+tags = ["Animation", "Physics"]
+blender_version_min = "5.3.0"
+license = ["SPDX:GPL-3.0-or-later", "SPDX:CC-BY-SA-4.0"]
+platforms = ["windows-x64", "macos-arm64", "linux-x64"]
+wheels = [
+  "./wheels/rapier3d-0.36.1-cp39-abi3-win_amd64.whl",
+  "./wheels/rapier3d-0.36.1-cp39-abi3-macosx_11_0_arm64.whl",
+  "./wheels/rapier3d-0.36.1-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+]
+
+[permissions]
+files = "Reads the .zmbx model file, keeps simulation data beside the .blend"
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "*.pyc", "/.git/", "*.tmp"]

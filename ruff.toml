@@ -1,0 +1,4 @@
+# The shared settings of all repositories (extend). breakbricks/vendor holds byte-for-byte copies of editor modules,
+# checked by tests/core/test_vendor.py; they are linted where they are written.
+extend = "../../_tools_/git-hooks/ruff.toml"
+extend-exclude = ["breakbricks/vendor/renderbricks_editor"]

@@ -1,0 +1,13 @@
+{
+ "commit": "ba02c8efef8e0b276f440ec46a4f53544a3a0d39",
+ "source": "../260925_Renderbricks/editor/renderbricks_editor",
+ "list_source": "../260925_Renderbricks/_CLAUDE_/ldraw/mb_ldraw/list_for_nicolas",
+ "files": {
+  "vendor/renderbricks_editor/zmbx.py": "6bae3ef720a1496fa4bce1894ead8eb6095d4f1062b6a68cd59a03a7061f7d12",
+  "vendor/renderbricks_editor/mb_to_ldraw.py": "48f3311db546db2f583fa324d4300cfa3bedd5f6aa62f6bea5d797303b9fb5f9",
+  "vendor/renderbricks_editor/ldraw_snap.py": "7b68de0fc3a204e3ee7db7f830d49e42a416e0bef0318f638b86470ae62d995d",
+  "vendor/renderbricks_editor/ldraw_file.py": "250c729c209a7e40d96b642525091c00b5c8e1a4cf76639a12eaac06196c74a4",
+  "data/parts.csv": "1644e10cc8e255acbb064973cfae8541ecb6f64b7d0499719b0c02cbb3bf9845",
+  "data/colours.csv": "ac7466d45b84cdef76883586f5bc4767742498a38fbfc23c320c02da0d7b1f5c"
+ }
+}
