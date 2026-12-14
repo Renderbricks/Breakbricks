@@ -1,8 +1,9 @@
 # Architecture
 
 Everything turns around the **break net**: which part hangs on which, where, and the frame at which each connection
-opens. Control objects, collection rules and hand edits only write break frames. What still hangs together is simulated
-as one rigid body; the result is repaired on plain pose arrays and written as keyframes onto the original parts.
+opens. Control objects, collection rules and hand edits only write break frames; during the simulation pressure can open
+more. What still hangs together is simulated as one rigid body; the result is repaired on plain pose arrays and written as
+keyframes onto the original parts.
 
 | Folder | Holds |
 |---|---|
@@ -21,23 +22,27 @@ Units in `bbcore`: millimetres at real size, seconds, grams. A *pose* is seven n
 
 ```
 .zmbx ──► Prepare (child process) ──► net.npz, shapes.npz, model.json
-scene ──► sample.py ──► pipeline.plan ──► break frames, chunks per frame ──► job.npz
-job.npz ──► Simulate (child process) ──► raw.npz ──► repair ──► bake.py ──► keys on the parts
-                                             ▲                     │
-                                             └──── Apply ◄─ sliders ┘   (no new simulation)
+scene ──► sample.py ──► pipeline.plan ──► Breaks: what opens when, what leaves together ──► plan.npz (Preview), job.npz
+job.npz ──► Simulate (child process) ──► raw.npz: poses and the breaks as they happened
+raw.npz ──► repair ──► bake.py ──► keys on the parts
+   ▲                      │
+   └── Apply ◄── sliders ─┘   (no new simulation)
 ```
 
-All files lie in `//breakbricks/<model>/` beside the .blend. Only settings and hand edits are in the .blend itself.
+All files lie in `//breakbricks/<model>/` beside the .blend. Only settings and hand edits are in the .blend itself. The
+files carry `constants.FORMAT`; data of another format is refused with what to press. Raise it when their content changes.
 
-- **Prepare** (`bbcore/prepare.py`): reads the model, finds the connections (`net.py`), makes the shapes (`shapes.py`),
+- **Prepare** (`bbcore/prepare.py`): reads the model, finds the connections (`net.py`), makes the shapes (`model.shapes_of`),
   fastens loose parts to what they touch. It needs neither Blender nor the scene. `bl/scene.py` then matches the
   Blender objects to the file by their matrices.
-- **Plan** (`bl/sample.py`, `bl/pipeline.py`, `bbcore/schedule.py`, `groups.py`, `chunks.py`): where the control objects
-  touch connections, what the collections and the hand layer say about it, and which parts form one body at each frame.
-- **Simulate** (`bbcore/simulate.py`, `engine_rapier.py`): one body per chunk; when a connection opens, the chunk is
-  split and its children keep the motion they had at their own centre.
-- **Repair** (`bbcore/repair.py`): on plain pose arrays. Standing parts are pinned, rest is held, the slow slide before it
-  is shortened in time. Every part ends where the simulation ended.
+- **Plan** (`bl/sample.py`, `bl/pipeline.py`, `bbcore/schedule.py`, `fragments.py`, `groups.py`, `chunks.py`): which parts
+  the control objects run into and which fragment leaves with them, where controls without *Push* touch connections, what
+  the collections and the hand layer say about it.
+- **Simulate** (`bbcore/simulate.py`, `bonds.py`, `engine_rapier.py`): one body per chunk; when a connection opens, the
+  chunk is split and its children keep the motion they had at their own centre. `Bonds` holds which connections are open
+  and records every break.
+- **Repair** (`bbcore/repair.py`, `flicker.py`): on plain pose arrays. Flicker is smoothed, standing parts are pinned, rest
+  is held, the slow slide before it is shortened in time. Every part ends where the simulation ended.
 - **Bake** (`bl/bake.py`): one Action per model with one slot per moving part, keys only while it moves. A fingerprint
   of the keys tells hand-edited parts, which are then locked and lead the simulation instead of following it.
 
@@ -47,6 +52,20 @@ All files lie in `//breakbricks/<model>/` beside the .blend. Only settings and h
   smaller on every side (`bbcore/pieces.py`), and meets parts, floor and obstacles with them. A stud is solid once
   nothing covers it, and parts that reach into each other in the model meet once they have come apart
   (`bbcore/nesting.py`). One hull per part, cut off from its neighbours, let parts stick in each other (0.1.0).
+- **A model breaks into fragments.** What a control runs into leaves with its fragment (`Breaks.unit`), about five parts by
+  default; of a fragment that holds an anchored part only the part that is hit leaves. Collections that hold are never divided.
+- **Known breaks and breaks that arise.** Hits, touches and hand edits are known before the simulation, and Preview shows
+  them; the child process opens them at exactly these frames. On top, a standing part that is pressed harder than *Holds
+  up to* twice running lets its unit go (`Bonds.give_way`): otherwise debris is jammed into what cannot move.
+- **A pushing control has limited strength.** The engine only reports its contacts; the push is one impulse per body and
+  step, at most *Push strength* times the body's weight (`RapierEngine._push`). An endlessly strong one presses parts into
+  each other, and that trembles.
+- **Colours for parts that sit in each other.** Such pairs leave out each other's bit of the engine's 32 collision groups;
+  30 are left for them. On large models strangers may share a colour with a partner and stay blind for each other until
+  the partner is free (`nesting.blind` counts them; `model.json`).
+- **Calm** comes from several measured choices together (`EngineSettings`): no reused contacts, eight solver iterations,
+  simplified round pieces, a brake for bodies that rock on the spot, then the smoothing of whole chunks. Judge a change over
+  several ways of the ball, never by one run: single runs differ threefold (`tests/blender/test_acceptance.py`).
 - **No half-space as the floor:** hulls pass through Rapier's; flat obstacles are thick slabs.
 - **Child processes** for both long jobs: Blender stays usable and Esc always works. `bl/job.py` drives them; an operator
   is a generator that runs from a timer, or straight through in background mode. They report through

@@ -28,7 +28,7 @@ def border(case, numbers):
 
 
 def test_panel_title_carries_the_version():
-    assert panel_module.BREAKBRICKS_PT_main.bl_label == "Breakbricks 0.1.0" == f"Breakbricks {breakbricks.VERSION}"
+    assert panel_module.BREAKBRICKS_PT_main.bl_label == "Breakbricks 0.2.0" == f"Breakbricks {breakbricks.VERSION}"
 
 
 def test_plus_adds_the_collection_of_the_selected_object(case):

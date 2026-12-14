@@ -4,14 +4,16 @@ Breaks LEGO models in Blender where they are really connected: studs, pins, axle
 of the whole model bursting into loose parts. You decide where and when, and you keep what comes out as ordinary
 keyframes.
 
-**State:** 0.1.0, in development, not released. For models imported from **Mecabricks** (`.zmbx`). Suggested by Crow on
+**State:** 0.2.0, in development, not released. For models imported from **Mecabricks** (`.zmbx`). Suggested by Crow on
 the Renderbricks Discord (12 December 2026).
 
 ## What it does
 
 - It finds out which part hangs on which, from the parts' real connection points.
-- **Control objects** – animated spheres or boxes – open the connections they touch. What still hangs together falls as
-  one piece.
+- **Control objects** – animated spheres or boxes – run into the model. What they hit breaks off in fragments of a size you
+  choose and is pushed away; without *Push* they only open the connections they touch. What still hangs together falls
+  as one piece.
+- Parts that stand give way when debris presses too hard on them (*Holds up to*).
 - **Collections** say how groups of parts behave: *Breaks by control*, *Holds*, and *Anchored* for what stands fixed.
 - Every connection can also be set by hand: cut it, open it at a chosen frame, or never.
 - Trembling and slow sliding are taken out **after** the simulation, with sliders, without simulating again.
@@ -24,7 +26,8 @@ the Renderbricks Discord (12 December 2026).
    `breakbricks` beside it.
 2. Select a part. In the 3D view's sidebar open **Breakbricks**, choose the same `.zmbx` file and press **Prepare**.
 3. Press **Add Control Object** and animate the ball so that it passes through the model. Its size is its reach.
-4. **Preview Breaks** tells how many connections open and which parts come off, without simulating.
+4. **Preview Breaks** tells how many connections open and which parts come off in how many pieces, without simulating.
+   *Fragment size* sets how many parts stay together; another *Seed* breaks the model differently.
 5. **Simulate**, then play the timeline.
 6. Still some unrest? Change *Standing still*, *Rest* and *After-slide* and press **Apply**. It takes a moment.
 
@@ -33,9 +36,11 @@ collections the debris should land on. The floor under the model is built in and
 
 Good to know:
 
-- Control objects are Empties shown as Sphere or Cube. *Push* decides whether they also shove the parts away.
+- Control objects are Empties shown as Sphere or Cube. *Push strength* is how many times its own weight a part can be
+  pushed with: lower, and the object passes through heavy chunks.
+- A model prepared with an older version needs **Prepare** once more.
 - *Scale feel* makes the debris fall like something larger than a toy.
-- Pieces do not break again when they hit the ground. That is planned for the next version.
+- Pieces do not break again when they hit the ground. That is planned for a later version.
 - The model must not be animated as a whole while it breaks.
 
 ## Install

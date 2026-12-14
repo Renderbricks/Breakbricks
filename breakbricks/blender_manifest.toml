@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "breakbricks"
-version = "0.1.0"
+version = "0.2.0"
 name = "Breakbricks"
 tagline = "Break LEGO models at their real connections, under control"
 maintainer = "Renderbricks"
