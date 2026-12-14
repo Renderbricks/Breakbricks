@@ -110,10 +110,12 @@ def plan(context, prepared, sampled, first, last):
     touch = schedule.release_frames(net.position @ turn + at, ~firm, sampled.volumes, first)
     on_surface = s.sample_points @ turn + np.repeat(rest[:, :3], np.diff(s.sample_first), 0)
     hit = schedule.hit_frames(on_surface, s.sample_first, rest[:, :3], s.radius, sampled.volumes, first)
-    frames = schedule.apply_overrides(schedule.break_frames(net.pairs, touch, hit, unit, firm), net.pairs, by_hand)
+    stands = fragments.holding(unit, held)
+    frames = schedule.apply_overrides(schedule.break_frames(net.pairs, touch, hit, unit, firm, stands), net.pairs,
+                                      by_hand)
     frames = np.minimum(frames, np.minimum(until[a], until[b]))
     breaks = replace(bonds.known(n, net.pairs, frames, held, until), unit=unit, firm=firm | named,
-                     yields=~held & (behaviour != HOLD), hold_n=float(settings.hold_n))
+                     yields=~stands & ~fragments.holding(unit, behaviour == HOLD), hold_n=float(settings.hold_n))
     return net, frames, held, until, chunks.plan(n, net.pairs, frames, held, first, last, until), breaks
 
 
@@ -138,7 +140,7 @@ def rest_check(setup, breaks, raw, last):
     """A job of one second that starts in the last poses with everything at rest, with the connections that are still
     closed: what falls was floating. last: (n, 7) relative to rest, like all poses"""
     frames = max(2, round(setup.fps))
-    colliders = [simulate.Collider(c.shape, c.poses[-1:]) for c in setup.colliders]
+    colliders = [replace(c, poses=c.poses[-1:]) for c in setup.colliders]
     driven = {part: np.repeat(path[-1:], frames, 0) for part, path in setup.driven.items()}
     held = breaks.anchored & (breaks.anchor_until > setup.frame_end)
     end = bonds.known(len(held), breaks.pairs, np.where(raw.opened_at < NEVER, FROM_START, NEVER), held)

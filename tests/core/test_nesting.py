@@ -105,3 +105,9 @@ def test_apart():
     far = box((1, 1, 1), (5, 0, 0))
     inner = box((1, 1, 1), (0.5, 0, 0))
     assert nesting.apart([a], [walls(a)], [far, inner], [walls(far), walls(inner)]) is False
+
+
+def test_a_model_without_studs():
+    found = nesting.covers(np.empty((0, 6)), np.empty(0, int), [walls(box((8, 3, 8)))], np.array([0]),
+                           *boxes([box((8, 3, 8))]))
+    assert found.shape == (0, 3)

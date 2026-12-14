@@ -41,7 +41,7 @@ def planned(context):
     yield "Planning the breaks", 0, 1
     _net, frames, held, _until, plan, breaks = pipeline.plan(context, prepared, sampled, first, last)
     opens = (frames != NEVER) & (frames <= last)
-    real = np.where(frames[opens] == FROM_START, first, frames[opens])
+    real = np.maximum(frames[opens], first)
     _, several = pipeline.group_of(context, prepared)
     leave = plan.dynamic[-1]
     prepared.empty.breakbricks.preview = json.dumps({

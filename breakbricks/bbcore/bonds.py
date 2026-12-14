@@ -53,17 +53,19 @@ class Bonds:
         unit; one look alone may be the peak of a knock. True: the chunks have changed"""
         b = self.breaks
         over = (force > b.hold_n) & b.yields & ~self.loose
-        go, self._over = np.flatnonzero(over & self._over), over
+        go, self._over, was = np.flatnonzero(over & self._over), over, len(self.yielded)
         for part in go.tolist():
             if self.loose[part]:
                 continue                            # went with another one just now
             mine = b.unit == b.unit[part]
             rows = (mine[b.pairs[:, 0]] != mine[b.pairs[:, 1]]) & ~b.firm & ~self.open
+            if not rows.any():
+                continue                            # only what is set by hand holds it
             self.open |= rows
             self.opened_at[rows] = frame
             self.loose |= mine
             self.yielded.append((int(frame), part))
-        return len(go) > 0
+        return len(self.yielded) > was
 
     def groups(self, frame):
         """(chunk of every part, whether it moves) from this frame on"""

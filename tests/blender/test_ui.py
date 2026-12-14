@@ -159,6 +159,8 @@ def test_the_panel_draws_in_every_state(case, monkeypatch):
     draw = panel_module.BREAKBRICKS_PT_main.draw
     draw(Panel, bpy.context)
     assert Layout.calls.count("box") == 7
+    case.settings.preview = json.dumps({"opens": 3, "chunks": 2, "released": 4})         # a preview by 0.1.0
+    draw(Panel, bpy.context)
     bpy.ops.breakbricks.control_add()
     bpy.ops.breakbricks.preview()
     draw(Panel, bpy.context)

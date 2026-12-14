@@ -32,7 +32,7 @@ def covers(stud, stud_part, planes, piece_part, box_min, box_max):
     """(c, 3) int32 sorted: part, its stud number, the part that covers it: a point of the stud lies in a piece of it.
     planes, box_min, box_max: per piece"""
     stud = np.asarray(stud, float).reshape(-1, 6)
-    rings = np.array([stud_points(s, STUD_RING) for s in stud]).reshape(len(stud), -1, 3)
+    rings = np.array([stud_points(s, STUD_RING) for s in stud]).reshape(len(stud), len(STUD_RING), 3)
     low, high = rings.min(1), rings.max(1)
     number = np.arange(len(stud)) - np.searchsorted(stud_part, stud_part, "left")
     found = set()

@@ -48,10 +48,16 @@ def fragments(n_parts, pairs, centre, size, seed, whole):
     return out[group]
 
 
+def holding(unit, these):
+    """(n,) bool: the unit of this part has one of these (n,) in it"""
+    unit = np.asarray(unit)
+    return np.isin(unit, unit[np.asarray(these, bool)])
+
+
 def units(fragment, whole, anchored):
     """(n,) int32: what leaves together. A fragment, but one that holds an anchored part stands: of it only the group
     that is hit leaves"""
     fragment, whole = np.asarray(fragment, np.int64), np.asarray(whole, np.int64)
-    stands = np.isin(fragment, fragment[np.asarray(anchored, bool)])
+    stands = holding(fragment, anchored)
     key = np.where(stands, fragment.max(initial=0) + 1 + whole, fragment)
     return np.unique(key, return_inverse=True)[1].reshape(-1).astype(np.int32)

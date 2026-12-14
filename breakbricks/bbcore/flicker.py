@@ -36,15 +36,32 @@ def corner_paths(poses, corners):
     return P.rotate(poses[:, :, None, 3:], corners[None]) + poses[:, :, None, :3]
 
 
-def _average(poses):
-    """Poses 1 .. -1, each the mean of twice itself and its neighbours"""
-    a, b, c = poses[:-2], poses[1:-1], poses[2:]
+def trembles(poses, corners):
+    """(frames - 3, n) mm, as flicker(), of parts that move like this. A corner of a part that turns by more than a
+    right angle per frame turns back all the time: there only its middle counts"""
+    paths = corner_paths(poses, corners)
+    spins = P.angle(poses[1:, :, 3:], poses[:-1, :, 3:]) > np.pi / 2
+    spins = spins[:-2] | spins[1:-1] | spins[2:]
+    return np.where(spins, flicker(paths.mean(2, keepdims=True)), flicker(paths))
 
-    def along(q):
-        return np.where((q * b[..., 3:]).sum(-1, keepdims=True) < 0, -q, q)
-    out = np.concatenate([(a[..., :3] + 2 * b[..., :3] + c[..., :3]) / 4,
-                          P.unit(along(a[..., 3:]) + 2 * b[..., 3:] + along(c[..., 3:]))], -1)
-    return np.where(((a == b) & (b == c)).all(-1, keepdims=True), b, out)       # what rests stays, bit for bit
+
+def _average(a, b, c, chunk):
+    """(k, 7) the poses b of k parts, every chunk moved as one body to the mean of twice where it is and where it was
+    (a) and will be (c): its parts keep their places in it. chunk: (k,) 0, 1, .."""
+    count = np.bincount(chunk)[:, None]
+
+    def mean(x):
+        return np.stack([np.bincount(chunk, x[:, j]) for j in range(x.shape[1])], 1) / count
+
+    def turned(x):
+        """How the chunks stand there, seen from b"""
+        q = P.multiply(x[:, 3:], P.conjugate(b[:, 3:]))
+        return P.unit(mean(np.where(q[:, :1] < 0, -q, q)))
+    middle = mean(b[:, :3])
+    to = (mean(a[:, :3]) + 2 * middle + mean(c[:, :3])) / 4
+    turn = P.unit(turned(a) + turned(c) + [2, 0, 0, 0])[chunk]
+    out = np.concatenate([to[chunk] + P.rotate(turn, b[:, :3] - middle[chunk]), P.multiply(turn, b[:, 3:])], 1)
+    return np.where(((a == b) & (b == c)).all(1, keepdims=True), b, out)        # what rests stays, bit for bit
 
 
 def smooth(poses, record, rounds=ROUNDS, least=SMOOTH_MM):
@@ -62,15 +79,13 @@ def smooth(poses, record, rounds=ROUNDS, least=SMOOTH_MM):
         found = []
         for at in range(0, len(look), BLOCK):
             some = look[at:at + BLOCK]
-            row, k = np.nonzero(flicker(corner_paths(out[:, some].astype(float), record.corners[some])) > least)
+            row, k = np.nonzero(trembles(out[:, some].astype(float), record.corners[some]) > least)
             found += [key[row + 1, some[k]], key[row + 2, some[k]]]
         mark = np.isin(key, np.concatenate(found)) & free if found else np.zeros_like(free)
         look = np.flatnonzero(mark.any(0))
         if not len(look):
             break
-        for at in range(0, len(look), BLOCK):
-            some = look[at:at + BLOCK]
-            old = out[:, some].astype(float)
-            old[1:-1] = np.where(mark[1:-1, some, None], _average(old), old[1:-1])
-            out[:, some] = np.where(mark[:, some, None], old, out[:, some])
+        row, part = np.nonzero(mark)
+        chunk = np.unique(key[row, part], return_inverse=True)[1].reshape(-1)
+        out[row, part] = _average(*(out[row + k, part].astype(float) for k in (-1, 0, 1)), chunk)
     return out

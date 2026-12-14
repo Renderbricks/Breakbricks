@@ -30,6 +30,10 @@ def test_what_hangs_on_nothing_is_a_fragment():
     assert (out >= 0).all() and len(set(out.tolist())) == 5
 
 
+def test_units_that_hold_one_of_these():
+    assert fragments.holding([0, 1, 1, 2], [False, False, True, False]).tolist() == [False, True, True, False]
+
+
 def test_of_what_stands_only_the_group_that_is_hit_leaves():
     unit = fragments.units([0, 0, 0, 1, 1], [0, 1, 1, 2, 3], [True, False, False, False, False])
     assert unit[1] == unit[2] != unit[0] and unit[3] == unit[4] and len(set(unit.tolist())) == 3

@@ -78,6 +78,36 @@ def test_a_turning_chunk_keeps_its_size():
     assert np.abs(np.linalg.norm(out[:, 1, :3] - out[:, 0, :3], axis=1) - 20).max() < 0.05
 
 
+def spinning(step, fall=8.5, frames=20):
+    """Two parts, 16 mm apart, in a chunk that turns by step per frame and falls"""
+    turn = step * np.arange(frames)
+    q = np.stack([np.cos(turn / 2), 0 * turn, 0 * turn, np.sin(turn / 2)], 1)
+    p = np.zeros((frames, 2, 7))
+    p[:, :, 3:] = q[:, None]
+    for i, side in enumerate((-8.0, 8.0)):
+        p[:, i, :3] = poses.rotate(q, np.array([[side, 0, 0]]))
+    p[:, :, 2] -= fall * np.arange(frames)[:, None] ** 2
+    return p
+
+
+def test_a_fast_spin_is_no_flicker():
+    for step in (0.5, 1.5, 2.5, 3.1):
+        p = spinning(step)
+        r = record(p)
+        r = F.Record(r.labels, r.dynamic, np.array([[[-4.0, 0, 0], [4, 0, 0]]] * 2), r.fixed)
+        assert (F.smooth(p, r) == p).all(), step
+
+
+def test_a_shaking_chunk_keeps_its_shape_whatever_its_spin():
+    for step in (0.2, 0.8, 1.4):
+        p = spinning(step, fall=0)
+        p[8:14, :, 0] += (3.0 * (-1.0) ** np.arange(6))[:, None]
+        out = F.smooth(p, record(p))
+        assert (out != p).any()
+        was, now = (poses.relative(x[:, 0], x[:, 1]) for x in (p, out))
+        assert np.abs(was - now).max() < 1e-9, step
+
+
 def test_repair_smooths_where_it_has_a_record():
     p = tracks(np.r_[SHAKY, 5 + np.arange(20) * 1.0]).astype(np.float32)
     s, radius = RepairSettings(), np.array([10.0])

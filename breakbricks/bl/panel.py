@@ -130,8 +130,8 @@ def _controls(box, context, empty, settings):
     column.prop(settings, "fragment_size")
     column.prop(settings, "fragment_seed")
     box.operator("breakbricks.preview")
-    if settings.preview:
-        found = json.loads(settings.preview)
+    found = json.loads(settings.preview or "{}")
+    if "pieces" in found:                                       # else: none, or one by an older version
         column = box.column(align=True)
         column.label(text=f"{found['opens']} connections open, frames {found['first']} to {found['last']}"
                      if found["opens"] else "No connection opens")

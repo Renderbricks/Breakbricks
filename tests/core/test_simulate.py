@@ -288,17 +288,26 @@ def test_contacts_are_calm():
     assert world.contact_recycling is False and world.num_solver_iterations == 8
 
 
+def on_a_slab():
+    engine = alone()
+    engine.add_collider(0, ("BOX", np.array([300.0, 50, 10])), np.array([0, 0, -14.8, 1, 0, 0, 0]), False)
+    return engine
+
+
 def test_what_goes_to_and_fro_is_braked():
-    engine, rock = alone(), [(20, 0, 0), (-20, 0, 0)] * 3
+    engine, rock = on_a_slab(), [(20, 0, 0), (-20, 0, 0)] * 3
     frames_of(engine, rock)
     assert engine.braked(0) and not engine.braked(1)            # the other one rests
     assert engine.damping(0) == pytest.approx((100.04, 100.1)) and engine.damping(1) == pytest.approx((0.04, 0.1))
     frames_of(engine, [(20, 0, 0)] * 5)                         # it goes somewhere again
     assert not engine.braked(0) and engine.damping(0) == pytest.approx((0.04, 0.1))
     engine = alone()
+    frames_of(engine, rock)                                     # in the air: the top of a throw looks like this
+    assert not engine.braked(0)
+    engine = on_a_slab()
     frames_of(engine, [(20, 0, 0)] * 6)
     assert not engine.braked(0)
-    engine = alone()
+    engine = on_a_slab()
     frames_of(engine, rock)
     engine.regroup(np.array([0, 0]), np.array([True, True]))    # another body now: its past does not count
     frames_of(engine, rock[:2])
@@ -327,6 +336,20 @@ def test_a_control_pushes_as_hard_as_it_is_strong():
         job = setup([[0, 0, 4.8]], frames=30, colliders=[FLOOR, ball])
         out, _ = simulate(job, plan_of(job))
         assert out[-1, 0, 0] == pytest.approx(far, abs=2 if far else 0.5)
+
+
+def test_what_is_pressed_onto_the_floor_gets_out_of_the_way():
+    """A ball that comes level meets a gentle slope: it presses it onto the floor, where friction holds it"""
+    ball = pusher(("BALL", np.array([10.0])), led(40, [-40, 0, 14], [2, 0, 0]), 100.0)
+    job = setup([[0, 0, 4.8]], frames=40, colliders=[FLOOR, ball])
+    job.pieces[0] = [np.array([[x, y, z] for y in (-8, 8) for x, z in ((-16, -4.8), (16, -4.8), (16, 6.8))], np.float32)]
+    out = simulate(job, plan_of(job))[0].astype(float)
+    inside = []
+    for k in range(40):
+        rim = np.linspace(job.pieces[0][0][0], job.pieces[0][0][2], 50) * [1, 0, 1]
+        at = poses.rotate(out[k, 0, None, 3:], rim) + out[k, 0, :3]
+        inside.append(10 - np.linalg.norm(at - ball.poses[k, :3], axis=1).min())
+    assert max(inside) < 1.5
 
 
 def test_a_standing_control_carries():

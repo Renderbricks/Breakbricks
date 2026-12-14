@@ -105,6 +105,18 @@ def test_what_is_set_by_hand_beats_a_hit(case):
     assert frames[one] == 77 and frames[two] == NEVER and breaks_of(case).firm[[one, two]].all()
 
 
+def test_a_hit_on_what_is_anchored_frees_nothing_far_away(case):
+    ball(case)
+    *_, held, plan = planned(case)
+    loose = np.flatnonzero(plan.dynamic[-1] & ~held)
+    case.activate(*[case.parts[n] for n in range(len(case.parts)) if n not in loose])
+    assert bpy.ops.breakbricks.group_from_selection() == {"FINISHED"}
+    case.settings.groups[0].anchored = True
+    *_, after = planned(case)
+    breaks = breaks_of(case)
+    assert not after.dynamic[-1][~np.isin(np.arange(254), loose)].any() and not breaks.yields[breaks.anchored].any()
+
+
 def test_a_control_without_push_only_releases(case):
     ob = ball(case, push=False)
     _, sampled, _, frames, _, _ = planned(case)

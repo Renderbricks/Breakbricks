@@ -59,12 +59,13 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
   up to* twice running lets its unit go (`Bonds.give_way`): otherwise debris is jammed into what cannot move.
 - **A pushing control has limited strength.** The engine only reports its contacts; the push is one impulse per body and
   step, at most *Push strength* times the body's weight (`RapierEngine._push`). An endlessly strong one presses parts into
-  each other, and that trembles.
+  each other, and that trembles. What does not follow is mostly pressed onto what stands below it; after a few steps it is
+  pushed level and a little up instead (`_out_of_the_way`), or the control would pass through it.
 - **Colours for parts that sit in each other.** Such pairs leave out each other's bit of the engine's 32 collision groups;
   30 are left for them. On large models strangers may share a colour with a partner and stay blind for each other until
   the partner is free (`nesting.blind` counts them; `model.json`).
 - **Calm** comes from several measured choices together (`EngineSettings`): no reused contacts, eight solver iterations,
-  simplified round pieces, a brake for bodies that rock on the spot, then the smoothing of whole chunks. Judge a change over
+  simplified round pieces, a brake for bodies that rock on the spot, then the smoothing of whole chunks, each as one body. Judge a change over
   several ways of the ball, never by one run: single runs differ threefold (`tests/blender/test_acceptance.py`).
 - **No half-space as the floor:** hulls pass through Rapier's; flat obstacles are thick slabs.
 - **Child processes** for both long jobs: Blender stays usable and Esc always works. `bl/job.py` drives them; an operator

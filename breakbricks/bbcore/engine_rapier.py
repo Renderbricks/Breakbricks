@@ -1,5 +1,5 @@
 """Rapier behind the engine interface (engine.py), and two geometry questions it answers fast."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import rapier3d as R
@@ -104,6 +104,7 @@ class _Pusher:
     strength: float             # times the weight of what it pushes
     now: np.ndarray             # its pose, and the one at the end of the next step
     next: np.ndarray
+    stuck: dict = field(default_factory=dict)       # body -> (steps it has not followed, speed it lacked)
 
     def velocity(self, was, dt):
         """mm/s of its origin, rad/s, on its way from the pose was in the next step"""
@@ -120,6 +121,7 @@ class RapierEngine:
         self.s, self.friction = settings, float(friction)
         self.k = settings.scale / 1000
         self._weight = float(np.linalg.norm(gravity)) * self.k         # what strength is counted in
+        self._up = -np.asarray(gravity, float) / max(float(np.linalg.norm(gravity)), 1e-12)
         self.world = R.PhysicsWorld(gravity=tuple(np.asarray(gravity, float) * self.k))
         p = self.world.integration_parameters
         p.dt, p.num_solver_iterations, p.length_unit = dt, settings.solver_iterations, settings.length_unit
@@ -280,9 +282,9 @@ class RapierEngine:
 
     # -- pushing and calming --------------------------------------------------------------------------------------
     def _push(self, pusher):
-        """One impulse on every moving body the pusher is in, at the deepest place: what takes it out of the way, but
-        never more than its strength. A contact of the engine would be endlessly strong and crush what is in the way
-        into its neighbours."""
+        """One impulse on every moving body the pusher is in, in the middle of the deepest contact: what takes it out
+        of the way, but never more than its strength. A contact of the engine would be endlessly strong and crush what
+        is in the way into its neighbours."""
         dt, k = self.world.integration_parameters.dt, self.k
         bodies, colliders, deepest = self.world.rigid_bodies, self.world.colliders, {}
         for pair in self.world.narrow_phase.contact_pairs_with(pusher.handle):
@@ -295,11 +297,14 @@ class RapierEngine:
             if body not in self._spin:
                 continue
             for manifold in pair.manifolds:
-                for point in manifold.points:
-                    if point.dist < min(0.0, deepest[body][0] if body in deepest else 0.0):
-                        at = other.position.transform_point(point.local_p2 if first else point.local_p1)
-                        deepest[body] = point.dist, at, _array(manifold.data.normal) * (1 if first else -1)
+                inside = [point for point in manifold.points if point.dist < 0]
+                dist = min((point.dist for point in inside), default=0.0)
+                if dist < (deepest[body][0] if body in deepest else 0.0):
+                    at = sum(_array(point.local_p2 if first else point.local_p1) * point.dist for point in inside)
+                    at = other.position.transform_point(R.Point3(*(at / sum(point.dist for point in inside)).tolist()))
+                    deepest[body] = dist, at, _array(manifold.data.normal) * (1 if first else -1)
         was, pusher.now = pusher.now, pusher.next
+        before, pusher.stuck = pusher.stuck, {}
         if not deepest:
             return
         linear, spin = pusher.velocity(was, dt)
@@ -310,17 +315,37 @@ class RapierEngine:
             if rests and body.is_sleeping:
                 continue
             place = _array(at)
-            away = linear * k + np.cross(spin, place - pusher.now[:3] * k) - _array(body.velocity_at_point(at))
-            speed = away @ normal + min(-dist * self.s.push_rate / dt, most)
+            away = linear * k + np.cross(spin, place - was[:3] * k) - _array(body.velocity_at_point(at))
+            out = min(-dist * self.s.push_rate / dt, most)
+            speed = away @ normal + out
             if speed <= 0:
                 continue
+            steps, lacked = before.get(handle, (0, np.inf))     # it was told to go: did it?
+            steps = steps + 1 if speed > lacked / 2 else max(0, steps - 1)
+            pusher.stuck[handle] = steps, speed
+            if steps > self.s.jammed_steps:
+                normal = self._out_of_the_way(normal)
+                speed = away @ normal + out
+                if speed <= 0:
+                    continue
             arm = np.cross(place - _array(body.center_of_mass), normal)
             mass = body.mass / (1 + arm @ arm / self._spin[handle])
             limit = body.mass * pusher.strength * self._weight * dt
             body.apply_impulse_at_point(tuple(normal * min(mass * speed, limit)), at, True)
 
+    def _out_of_the_way(self, normal):
+        """Where to push what does not follow: pressed down onto something that stands it goes nowhere, so it is
+        pushed level and a little up. Straight from above there is no such way"""
+        down = min(0.0, normal @ self._up)
+        level = normal - down * self._up
+        length = np.linalg.norm(level)
+        if down == 0 or length < 0.2:
+            return normal
+        way = level / length + self.s.jammed_up * self._up
+        return way / np.linalg.norm(way)
+
     def _brake(self, pose):
-        """Bodies that go to and fro without getting anywhere are damped until they get somewhere again"""
+        """Bodies that go to and fro on something, without getting anywhere, are damped until they get somewhere again"""
         frames, more = self.s.brake
         owner = np.full(len(pose), -1)
         owner[list(self._owner)] = list(self._owner.values())
@@ -333,12 +358,19 @@ class RapierEngine:
             return np.linalg.norm(a[:, :3] - b[:, :3], axis=1) + radius * P.angle(a[:, 3:], b[:, 3:])
         path = sum(way(a, b) for (a, _), (b, _) in zip(self._past[:-1], self._past[1:], strict=True))
         slow = (way(self._past[0][0], pose) < 0.5 * path) & np.all([was == owner for _, was in self._past], axis=0)
-        rock = {number for number, body in self._bodies.items() if body[2] == _MOVES and slow[body[1]].all()}
+        rock = {number for number, body in self._bodies.items() if body[2] == _MOVES and slow[body[1]].all()
+                and (number in self._braked or self._touches(body[0]))}
         for number in sorted(rock ^ (self._braked & self._bodies.keys())):
             body = self.world.rigid_bodies[self._bodies[number][0]]
             extra = more if number in rock else 0.0
             body.linear_damping, body.angular_damping = self.s.linear_damping + extra, self.s.angular_damping + extra
         self._braked = rock
+
+    def _touches(self, handle):
+        """Whether a body lies on or against something. In the air, at the top of a throw, nothing may hold it"""
+        pairs = self.world.narrow_phase
+        return any(pair.has_any_active_contact for collider in self.world.rigid_bodies[handle].colliders
+                   for pair in pairs.contact_pairs_with(collider))
 
     # -- bodies ---------------------------------------------------------------------------------------------------
     def _add(self, parts, kind, motion):

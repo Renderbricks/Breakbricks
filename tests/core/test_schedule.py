@@ -109,7 +109,7 @@ def flying(radius, frames=40, **more):
 def test_what_a_pushing_control_hits():
     samples, first = np.array([[20.0, 0, 0], [24, 0, 0], [20, 90, 0]]), np.array([0, 2, 3])
     centre, radius = np.array([[22.0, 0, 0], [20, 90, 0]]), np.array([3.0, 1.0])
-    for volume, want in ((flying(10), 16), (flying(10, delay=3), 19), (flying(0.8), NEVER),
+    for volume, want in ((flying(10), 16), (flying(10, delay=3), 19), (flying(0.8), 20),
                          (replace(flying(10), push=False), NEVER), (flying(10, spread=9, seed=4), 16)):
         assert schedule.hit_frames(samples, first, centre, radius, [volume], 1).tolist() == [want, NEVER]
     assert (schedule.release_frames(samples, np.ones(3, bool), [flying(10)], 1) == NEVER).all()
@@ -123,3 +123,19 @@ def test_a_hit_opens_what_holds_the_unit():
     assert schedule.break_frames(pairs, never, hit, np.arange(4), firm).tolist() == [16, 16, NEVER]
     assert schedule.break_frames(pairs, np.array([5, NEVER, NEVER]), hit, units, firm).tolist() == [5, 16, NEVER]
     assert schedule.break_frames(pairs, never, hit, units, np.array([0, 1, 0], bool)).tolist() == [NEVER] * 3
+
+
+def test_a_hit_on_what_cannot_leave_opens_nothing():
+    """Part 1 is anchored, 2 hangs on it for ever: hit, they hold; 0 and 3 stay on them"""
+    pairs, never, firm = np.array([[0, 1], [1, 2], [2, 3]]), np.full(3, NEVER), np.array([0, 1, 0], bool)
+    units, held = np.array([0, 1, 1, 2]), np.array([0, 1, 0, 0], bool)
+    for hit in ([NEVER, 16, NEVER, NEVER], [NEVER, NEVER, 16, NEVER]):
+        assert schedule.break_frames(pairs, never, np.array(hit), units, firm, held).tolist() == [NEVER] * 3
+    hit = np.array([NEVER, 16, NEVER, 20])
+    assert schedule.break_frames(pairs, never, hit, units, firm, held).tolist() == [NEVER, NEVER, 20]
+
+
+def test_nothing_is_hit_before_the_start():
+    samples, centre = np.array([[0.0, 0, 0]]), np.zeros((1, 3))
+    inside = replace(flying(10), world=np.tile(np.diag([10.0, 10, 10, 1]), (5, 1, 1)))
+    assert schedule.hit_frames(samples, np.array([0, 1]), centre, np.ones(1), [inside], 7).tolist() == [7]

@@ -87,3 +87,11 @@ def test_what_is_pressed_twice_running_gives_way():
     assert bonds.open.tolist() == [False, False, True]
     bonds, said = after(replace(breaks, yields=np.zeros(4, bool)), hard, hard)
     assert not said and not bonds.open.any()
+
+
+def test_what_nothing_lets_go_has_not_given_way():
+    breaks = replace(known(2, [[0, 1]], [50], held(2, 0)), yields=np.array([False, True]), hold_n=10.0,
+                     firm=np.array([True]))                      # set by hand to frame 50
+    bonds = Bonds(breaks, 1)
+    assert not any(bonds.give_way(np.array([0, 99.0]), 7) for _ in range(3))
+    assert not bonds.yielded and not bonds.loose.any()
