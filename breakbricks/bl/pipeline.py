@@ -3,7 +3,7 @@ import json
 
 import numpy as np
 
-from ..bbcore import chunks, groups, schedule, simulate
+from ..bbcore import bonds, chunks, groups, schedule, simulate
 from ..bbcore.constants import FROM_START, HOLD, KIND, NEVER, RELEASE, EngineSettings
 from . import bake
 from .sample import SLAB_MM
@@ -79,7 +79,7 @@ def first_move(path, rest):
 
 
 def plan(context, prepared, sampled, first, last):
-    """(net, break frames, anchored, anchor_until, chunks.Plan)"""
+    """(net, break frames, anchored, anchor_until, chunks.Plan as far as it is known, bonds.Breaks)"""
     settings = prepared.empty.breakbricks
     net, n = used_net(prepared), prepared.net.n_parts
     entry, _ = group_of(context, prepared)
@@ -101,10 +101,11 @@ def plan(context, prepared, sampled, first, last):
             if number in sampled.driven:
                 until[number] = first + first_move(sampled.driven[number], rest[number])
     frames = np.minimum(frames, np.minimum(until[a], until[b]))
-    return net, frames, held, until, chunks.plan(n, net.pairs, frames, held, first, last, until)
+    return (net, frames, held, until, chunks.plan(n, net.pairs, frames, held, first, last, until),
+            bonds.known(n, net.pairs, frames, held, until))
 
 
-def job(context, prepared, sampled, plan_, first, last):
+def job(context, prepared, sampled, first, last):
     """simulate.Setup"""
     settings, scene = prepared.empty.breakbricks, context.scene
     shapes, outer, rest = prepared.shapes.placed(prepared.to_sim)
@@ -121,12 +122,13 @@ def engine_settings():
     return EngineSettings()
 
 
-def rest_check(setup, plan_, last):
-    """A job of one second that starts in the last poses with everything at rest: what falls was floating. last:
-    (n, 7) relative to rest, like all poses"""
+def rest_check(setup, breaks, raw, last):
+    """A job of one second that starts in the last poses with everything at rest, with the connections that are still
+    closed: what falls was floating. last: (n, 7) relative to rest, like all poses"""
     frames = max(2, round(setup.fps))
     colliders = [simulate.Collider(c.shape, c.poses[-1:]) for c in setup.colliders]
     driven = {part: np.repeat(path[-1:], frames, 0) for part, path in setup.driven.items()}
-    end = chunks.Plan(np.array([1]), plan_.labels[-1:], plan_.dynamic[-1:])
+    held = breaks.anchored & (breaks.anchor_until > setup.frame_end)
+    end = bonds.known(len(held), breaks.pairs, np.where(raw.opened_at < NEVER, FROM_START, NEVER), held)
     return simulate.Setup(1, frames, setup.fps, setup.substeps, 1.0, setup.gravity, setup.friction,
                           np.asarray(last, float), setup.shapes, setup.outer, setup.mass, colliders, driven), end

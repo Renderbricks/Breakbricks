@@ -10,8 +10,13 @@ import numpy as np
 
 from . import child
 from . import poses as P
+from .bonds import Bonds, Breaks
 from .chunks import Plan
-from .constants import EngineSettings
+from .constants import FORMAT, EngineSettings
+
+
+class Outdated(ValueError):
+    """The file was written by another version"""
 
 
 @dataclass(frozen=True)
@@ -41,9 +46,19 @@ class Setup:
         return self.frame_end - self.frame_start + 1
 
 
-def run(setup, plan, engine, progress=None):
-    """(poses (n_frames, n, 7) float32, finished). progress(frames done, n_frames) returning False ends the run: then
-    only the frames done come back."""
+@dataclass(frozen=True)
+class Raw:
+    """What a simulation left"""
+    poses: np.ndarray       # (n_frames, n, 7) float32
+    frame_start: int
+    plan: Plan              # the chunks as they were, with what gave way
+    opened_at: np.ndarray   # (m,) int64: the frame every connection opened at, NEVER: closed at the end
+    yielded: np.ndarray     # (k, 2) int64: frame and part of everything that gave way under pressure, in order
+
+
+def run(setup, bonds, engine, progress=None):
+    """(poses (n_frames, n, 7) float32, finished); bonds holds the record of the breaks afterwards.
+    progress(frames done, n_frames) returning False ends the run: then only the frames done come back."""
     n, frames = len(setup.rest), setup.n_frames
     for part in range(n):
         if part not in setup.driven:
@@ -62,9 +77,11 @@ def run(setup, plan, engine, progress=None):
     out[:] = setup.rest
     for part, path in setup.driven.items():
         out[:, part] = path
-    rows = {int(frame): row for row, frame in enumerate(plan.frames)}
     shares = np.arange(1, setup.substeps + 1) / setup.substeps
-    moving = np.zeros(n, bool)                                  # has a body that moves now, or had one
+    bonds.due(setup.frame_start)
+    labels, dynamic = bonds.groups(setup.frame_start)
+    engine.regroup(labels, dynamic)
+    moving = dynamic.copy()                                     # has a body that moves now, or had one
     for k in range(frames):
         if k:
             paths = {key: P.blend(path[k - 1][None], path[k][None], shares) for key, path in led.items()
@@ -76,10 +93,11 @@ def run(setup, plan, engine, progress=None):
             take = free[moving[free]]
             if len(take):
                 out[k, take] = engine.part_poses()[take]
-        row = rows.get(setup.frame_start + k)
-        if row is not None and k < frames - 1:
-            engine.regroup(plan.labels[row], plan.dynamic[row])
-            moving |= plan.dynamic[row]
+            if bonds.due(setup.frame_start + k):
+                labels, dynamic = bonds.groups(setup.frame_start + k)
+                if k < frames - 1:
+                    engine.regroup(labels, dynamic)
+                    moving |= dynamic
         if progress is not None and progress(k + 1, frames) is False:
             return out[:k + 1], k + 1 == frames
     return out, True
@@ -103,9 +121,20 @@ def _write(path, arrays):
         np.savez_compressed(handle, **arrays)
 
 
-def save_job(path, setup, plan, settings):
+def _head(data):
+    """The head of a job file that this version wrote"""
+    head = json.loads(str(data["head"])) if "head" in data else {}
+    if head.get("format") != FORMAT:
+        raise Outdated("made by another version of Breakbricks")
+    return head
+
+
+_BREAKS = ("pairs", "frame", "anchored", "anchor_until", "unit", "firm", "yields")
+
+
+def save_job(path, setup, breaks, settings):
     arrays = {"rest": setup.rest, "mass": setup.mass, "gravity": np.asarray(setup.gravity, float),
-              "plan_frames": plan.frames, "plan_labels": plan.labels, "plan_dynamic": plan.dynamic}
+              **{"break_" + name: getattr(breaks, name) for name in _BREAKS}}
     for name, shapes in (("shape", setup.shapes), ("outer", setup.outer or ())):
         if any(kind != "HULL" for kind, _ in shapes):
             raise ValueError("parts are hulls")
@@ -114,7 +143,7 @@ def save_job(path, setup, plan, settings):
         arrays[name + "_first"] = np.r_[0, np.cumsum([len(p) for p in points], dtype=np.int64)]
     head = {name: getattr(setup, name) for name in ("frame_start", "frame_end", "fps", "substeps", "time_scale",
                                                     "friction")}
-    head["engine"] = asdict(settings)
+    head.update(format=FORMAT, engine=asdict(settings), hold_n=float(breaks.hold_n))
     head["colliders"] = [_pack(c.shape, f"collider_{i}", arrays) for i, c in enumerate(setup.colliders)]
     for i, collider in enumerate(setup.colliders):
         arrays[f"collider_{i}_poses"] = collider.poses
@@ -126,7 +155,7 @@ def save_job(path, setup, plan, settings):
 
 def load_job(path):
     with np.load(path) as data:
-        head = json.loads(str(data["head"]))
+        head = _head(data)
         hulls = []
         for name in ("shape", "outer"):
             first, points = data[name + "_first"], data[name]
@@ -137,17 +166,24 @@ def load_job(path):
         engine = {name: tuple(v) if isinstance(v, list) else v for name, v in head["engine"].items()}
         setup = Setup(head["frame_start"], head["frame_end"], head["fps"], head["substeps"], head["time_scale"],
                       data["gravity"], head["friction"], data["rest"], hulls[0], hulls[1] or None, data["mass"], colliders, driven)
-        plan = Plan(data["plan_frames"], data["plan_labels"], data["plan_dynamic"])
-    return setup, plan, EngineSettings(**engine)
+        breaks = Breaks(*(data["break_" + name] for name in _BREAKS), head["hold_n"])
+    return setup, breaks, EngineSettings(**engine)
 
 
-def save_raw(path, poses, frame_start):
-    _write(path, {"poses": poses, "frame_start": np.int64(frame_start)})
+def save_raw(path, poses, frame_start, bonds):
+    plan = bonds.plan()
+    _write(path, {"format": np.int64(FORMAT), "poses": poses, "frame_start": np.int64(frame_start),
+                  "plan_frames": plan.frames, "plan_labels": plan.labels, "plan_dynamic": plan.dynamic,
+                  "opened_at": bonds.opened_at, "yielded": np.array(bonds.yielded, np.int64).reshape(-1, 2)})
 
 
 def load_raw(path):
     with np.load(path) as data:
-        return data["poses"], int(data["frame_start"])
+        if "format" not in data or int(data["format"]) != FORMAT:
+            raise Outdated("made by another version of Breakbricks")
+        return Raw(data["poses"], int(data["frame_start"]),
+                   Plan(data["plan_frames"], data["plan_labels"], data["plan_dynamic"]), data["opened_at"],
+                   data["yielded"])
 
 
 def main(argv):
@@ -157,14 +193,15 @@ def main(argv):
     def work(report):
         from .engine_rapier import RapierEngine
         report.stage("Simulating")
-        setup, plan, settings = load_job(job)
+        setup, breaks, settings = load_job(job)
+        bonds = Bonds(breaks, setup.frame_start)
         engine = RapierEngine(settings, setup.gravity, setup.time_scale / (setup.fps * setup.substeps), setup.friction)
-        poses, done = run(setup, plan, engine, report)
+        poses, done = run(setup, bonds, engine, report)
         if not done:
             raise child.Cancelled
         if not np.isfinite(poses).all():
             raise ValueError("the simulation blew up: a part has no position any more")
-        child.write_whole(raw, lambda path: save_raw(path, poses, setup.frame_start))
+        child.write_whole(raw, lambda path: save_raw(path, poses, setup.frame_start, bonds))
 
     return child.Report(progress).run(work)
 

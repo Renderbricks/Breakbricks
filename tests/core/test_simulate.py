@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from bbcore import chunks, poses
 from bbcore import simulate as S
+from bbcore.bonds import Bonds, known
 from bbcore.constants import NEVER, EngineSettings
 
 pytestmark = pytest.mark.engine
@@ -21,18 +22,19 @@ def setup(places, half=BRICK, frames=24, colliders=(FLOOR,), gravity=-9810.0, dr
                    [("HULL", CORNERS * half)] * n, outer, np.full(n, 2.2), list(colliders), dict(driven or {}))
 
 
-def simulate(job, plan, **more):
+def simulate(job, breaks, **more):
+    """breaks: Breaks, or Bonds where the test looks at the record afterwards"""
     from bbcore.engine_rapier import RapierEngine
     engine = RapierEngine(EngineSettings(), job.gravity, job.time_scale / (job.fps * job.substeps), job.friction)
-    return S.run(job, plan, engine, **more)
+    bonds = breaks if isinstance(breaks, Bonds) else Bonds(breaks, job.frame_start)
+    return S.run(job, bonds, engine, **more)
 
 
-def plan_of(job, pairs=(), frames=(), anchored=()):
+def plan_of(job, pairs=(), frames=(), anchored=(), until=None):
     n = len(job.rest)
     held = np.zeros(n, bool)
     held[list(anchored)] = True
-    return chunks.plan(n, np.array(pairs, np.int32).reshape(-1, 2), np.array(frames, np.int64), held, job.frame_start,
-                       job.frame_end)
+    return known(n, np.array(pairs, np.int32).reshape(-1, 2), np.array(frames, np.int64), held, until)
 
 
 def test_box_falls_and_rests():
@@ -102,10 +104,7 @@ def test_released_support_lets_go_of_what_sleeps_on_it():
     job = setup([[0, 0, 100], [0, 0, 110]], frames=120)
     out, _ = simulate(job, plan_of(job, np.empty((0, 2)), [], [0]))
     assert out[-1, 1, 2] == pytest.approx(109.6, abs=0.2)       # lies on the anchored one
-    from bbcore.chunks import Plan
-    labels = np.array([[0, 1], [0, 1]], np.int32)
-    later = Plan(np.array([1, 90]), labels, np.array([[False, True], [True, True]]))
-    out, _ = simulate(job, later)
+    out, _ = simulate(job, plan_of(job, anchored=[0], until=[90, NEVER]))
     assert out[-1, 0, 2] < 10 and out[-1, 1, 2] < 30
 
 
@@ -163,8 +162,9 @@ def test_job_file_round_trip(tmp_path):
     S.save_job(tmp_path / "job.npz", job, plan, EngineSettings(angular_damping=0.3))
     back, plan2, settings = S.load_job(tmp_path / "job.npz")
     assert settings == EngineSettings(angular_damping=0.3)
-    for name in ("frames", "labels", "dynamic"):
-        assert (getattr(plan, name) == getattr(plan2, name)).all()
+    for name, value in vars(plan).items():
+        other = getattr(plan2, name)
+        assert (value == other).all() if isinstance(value, np.ndarray) else value == other, name
     assert (back.frame_start, back.frame_end, back.fps, back.substeps) == (1, 30, 24.0, 40)
     assert (back.rest == job.rest).all() and (back.mass == job.mass).all() and (back.driven[0] == job.driven[0]).all()
     assert [c.shape[0] for c in back.colliders] == ["BOX", "BALL", "MESH"]
@@ -181,7 +181,7 @@ def test_main_writes_progress_and_result(tmp_path):
     assert S.main([str(tmp_path / name) for name in ("job.npz", "raw.npz", "progress.json")]) == 0
     with open(tmp_path / "progress.json", encoding="utf-8") as handle:
         assert json.load(handle)["state"] == "done"
-    assert (S.load_raw(tmp_path / "raw.npz")[0] == simulate(job, plan_of(job))[0]).all()
+    assert (S.load_raw(tmp_path / "raw.npz").poses == simulate(job, plan_of(job))[0]).all()
 
 
 def test_main_cancels_and_reports_errors(tmp_path):
@@ -218,3 +218,25 @@ def test_a_hand_animated_part_meets_its_neighbours_as_a_part():
                 driven={0: led(20, [0, 0, 0], [0, 0, 0])})
     out, _ = simulate(job, plan_of(job, anchored=[0]))
     assert np.abs(out[-1, 1, :3] - [0, 0, 9.7]).max() < 1e-3
+
+
+def test_the_raw_file_carries_the_plan_as_it_happened(tmp_path):
+    job = setup([[0, 0, 100], [32, 0, 100], [64, 0, 100]], frames=12)
+    breaks = plan_of(job, [[0, 1], [1, 2]], [NEVER, 5], [0])
+    bonds = Bonds(breaks, 1)
+    out, _ = simulate(job, bonds)
+    S.save_raw(tmp_path / "raw.npz", out, 1, bonds)
+    raw = S.load_raw(tmp_path / "raw.npz")
+    was = chunks.plan(3, breaks.pairs, breaks.frame, breaks.anchored, 1, 12)
+    for name in ("frames", "labels", "dynamic"):
+        assert (getattr(raw.plan, name) == getattr(was, name)).all()
+    assert (raw.poses == out).all() and raw.frame_start == 1
+    assert raw.opened_at.tolist() == [NEVER, 5] and raw.yielded.shape == (0, 2)
+
+
+def test_files_of_another_format_are_outdated(tmp_path):
+    with open(tmp_path / "old.npz", "wb") as handle:
+        np.savez(handle, poses=np.zeros((2, 1, 7)), frame_start=1, head=json.dumps({"frame_start": 1}))
+    for load in (S.load_raw, S.load_job):
+        with pytest.raises(S.Outdated):
+            load(tmp_path / "old.npz")

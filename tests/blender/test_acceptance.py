@@ -36,8 +36,8 @@ def test_acceptance(raw, zmbx):
     seconds = time.time() - start
     preview = json.loads(case.settings.preview)
     prepared = scene.load(case.empty)
-    with np.load(os.path.join(case.files, "plan.npz")) as data:
-        labels, dynamic = data["labels"], data["dynamic"]
+    happened = simulate.load_raw(os.path.join(case.files, "raw.npz")).plan
+    labels, dynamic = happened.labels, happened.dynamic
     world = worlds(case, range(1, 251))
     scale = prepared.mm
 
@@ -77,7 +77,7 @@ def test_acceptance(raw, zmbx):
     assert [channels(ob) for ob in case.parts] == original
     # 8 (the saved file plays without the add-on) is test_bake.py
     # 9 the time
-    raw_poses, _ = simulate.load_raw(os.path.join(case.files, "raw.npz"))
+    raw_poses = simulate.load_raw(os.path.join(case.files, "raw.npz")).poses
     travel = P.travel(raw_poses, prepared.shapes.radius)
     print(f"\nACCEPTANCE {seconds:.1f} s, {int(dynamic[-1].sum())} parts off in {int((sizes > 0).sum())} pieces, "
           f"biggest {int(sizes.max())}, frames {first} to {preview['last']}, floating {floating}, "

@@ -204,10 +204,10 @@ def keep_raw_info(prepared, first):
 
 
 def load_raw(prepared):
-    """(prepared with the model where it was when the simulation ran, poses, first frame). The keys are the parts'
+    """(prepared with the model where it was when the simulation ran, simulate.Raw). The keys are the parts'
     own, below the Empty: where the Empty stands now does not matter to them."""
     try:
-        poses, first = simulate.load_raw(os.path.join(prepared.folder, "raw.npz"))
+        raw = simulate.load_raw(os.path.join(prepared.folder, "raw.npz"))
         with open(os.path.join(prepared.folder, "raw.json"), encoding="utf-8") as handle:
             info = json.load(handle)
     except (OSError, ValueError) as error:
@@ -217,7 +217,7 @@ def load_raw(prepared):
                         "press Simulate")
     then = np.array(info["empty"])
     return replace(prepared, empty_world=then, to_sim=np.array(info["to_sim"]),
-                   rest_world=then @ np.linalg.solve(prepared.empty_world, prepared.rest_world)), poses, first
+                   rest_world=then @ np.linalg.solve(prepared.empty_world, prepared.rest_world)), raw
 
 
 def repair_settings(settings):
@@ -226,11 +226,11 @@ def repair_settings(settings):
 
 def apply_repair(prepared):
     """Generator that returns a WriteReport: the raw poses, repaired as set, onto the parts"""
-    then, poses, first = load_raw(prepared)
+    then, raw = load_raw(prepared)
     yield "Repairing", 0, 1
-    fixed = repair.repair(poses, rest_pose(then, poses.dtype), prepared.shapes.radius,
+    fixed = repair.repair(raw.poses, rest_pose(then, raw.poses.dtype), prepared.shapes.radius,
                           repair_settings(prepared.empty.breakbricks))
-    return (yield from _write_then(then, fixed, first))
+    return (yield from _write_then(then, fixed, raw.frame_start))
 
 
 def _write_then(then, poses, first):

@@ -32,14 +32,14 @@ class NeedsModel:
 
 
 def planned(context):
-    """Generator that returns everything up to the plan: (prepared, sampled, plan, first, last)"""
+    """Generator that returns everything up to the plan: (prepared, sampled, plan, breaks, first, last)"""
     prepared = scene.load(scene.active_model(context))
     first, last = context.scene.frame_start, context.scene.frame_end
     if last <= first:
         raise job.UserError("The scene's frame range is empty")
     sampled = yield from sample.sample(context, prepared, first, last)
     yield "Planning the breaks", 0, 1
-    _net, frames, held, _until, plan = pipeline.plan(context, prepared, sampled, first, last)
+    _net, frames, held, _until, plan, breaks = pipeline.plan(context, prepared, sampled, first, last)
     opens = (frames != NEVER) & (frames <= last)
     real = np.where(frames[opens] == FROM_START, first, frames[opens])
     _, several = pipeline.group_of(context, prepared)
@@ -50,7 +50,7 @@ def planned(context):
         "several": int(several.sum()), "falls": int(plan.dynamic[0].sum())})
     np.savez_compressed(os.path.join(prepared.folder, "plan.npz"), frames=plan.frames, labels=plan.labels,
                         dynamic=plan.dynamic)
-    return prepared, sampled, plan, first, last
+    return prepared, sampled, plan, breaks, first, last
 
 
 class BREAKBRICKS_OT_preview(NeedsModel, job.JobOperator, bpy.types.Operator):
@@ -60,7 +60,7 @@ class BREAKBRICKS_OT_preview(NeedsModel, job.JobOperator, bpy.types.Operator):
     title = "Preview"
 
     def work(self, context):
-        _, sampled, _, _, _ = yield from planned(context)
+        _, sampled, *_ = yield from planned(context)
         for note in sampled.notes:
             self.report({"WARNING"}, note)
 
@@ -73,11 +73,11 @@ class BREAKBRICKS_OT_simulate(NeedsModel, job.JobOperator, bpy.types.Operator):
     title = "Simulate"
 
     def work(self, context):
-        prepared, sampled, plan, first, last = yield from planned(context)
+        prepared, sampled, plan, breaks, first, last = yield from planned(context)
         if not plan.dynamic.any():
             raise job.UserError("Nothing is released: no control object touches a connection, and every part is held")
-        setup = pipeline.job(context, prepared, sampled, plan, first, last)
-        simulate.save_job(os.path.join(prepared.folder, "new_job.npz"), setup, plan, pipeline.engine_settings())
+        setup = pipeline.job(context, prepared, sampled, first, last)
+        simulate.save_job(os.path.join(prepared.folder, "new_job.npz"), setup, breaks, pipeline.engine_settings())
         yield from job.child("simulate", ["new_job.npz", "new.npz"], prepared.folder)
         job.State.no_return = True
         for new, name in (("new_job.npz", "job.npz"), ("new.npz", "raw.npz")):
@@ -113,17 +113,17 @@ class BREAKBRICKS_OT_check_rest(NeedsModel, job.JobOperator, bpy.types.Operator)
     title = "Check"
 
     def work(self, context):
-        prepared, raw, first = bake.load_raw(scene.load(scene.active_model(context)))
+        prepared, raw = bake.load_raw(scene.load(scene.active_model(context)))
         try:
-            setup, plan, settings = simulate.load_job(os.path.join(prepared.folder, "job.npz"))
-        except OSError as error:
+            setup, breaks, settings = simulate.load_job(os.path.join(prepared.folder, "job.npz"))
+        except (OSError, simulate.Outdated) as error:
             raise job.UserError("There is no simulation yet: press Simulate") from error
         yield "Reading the last frame", 0, 1
-        last = poses_at(context, prepared, first + len(raw) - 1)
-        check, end = pipeline.rest_check(setup, plan, last)
+        last = poses_at(context, prepared, raw.frame_start + len(raw.poses) - 1)
+        check, end = pipeline.rest_check(setup, breaks, raw, last)
         simulate.save_job(os.path.join(prepared.folder, "check_job.npz"), check, end, settings)
         yield from job.child("simulate", ["check_job.npz", "check.npz"], prepared.folder)
-        after = simulate.load_raw(os.path.join(prepared.folder, "check.npz"))[0]
+        after = simulate.load_raw(os.path.join(prepared.folder, "check.npz")).poses
         way = np.linalg.norm(after[-1, :, :3] - after[0, :, :3], axis=1)
         way += P.angle(after[-1, :, 3:], after[0, :, 3:]) * prepared.shapes.radius
         found = np.flatnonzero(way > FLOATING_MM)

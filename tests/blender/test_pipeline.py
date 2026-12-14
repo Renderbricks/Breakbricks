@@ -19,7 +19,7 @@ def planned(case):
     prepared = scene.load(case.empty)
     first, last = bpy.context.scene.frame_start, bpy.context.scene.frame_end
     sampled = drain(sample.sample(bpy.context, prepared, first, last))
-    net, frames, held, _, plan = pipeline.plan(bpy.context, prepared, sampled, first, last)
+    net, frames, held, _, plan, _ = pipeline.plan(bpy.context, prepared, sampled, first, last)
     return prepared, sampled, net, frames, held, plan
 
 
@@ -82,8 +82,8 @@ def test_anchor_lowest_none_and_group(case):
 
 def test_job_is_in_real_size(case):
     ball(case)
-    prepared, sampled, _, _, _, plan = planned(case)
-    setup = pipeline.job(bpy.context, prepared, sampled, plan, 1, 100)
+    prepared, sampled, *_ = planned(case)
+    setup = pipeline.job(bpy.context, prepared, sampled, 1, 100)
     assert np.ptp(setup.rest[:, :3], axis=0).max() > 200            # mm, a model of 30 cm
     floor = setup.colliders[-1]
     assert floor.shape[0] == "BOX" and floor.poses[0, 2] + 500 == pytest.approx(pipeline.lowest(prepared).min())
@@ -122,8 +122,11 @@ def test_obstacles_become_slab_hull_or_mesh(case):
 def test_simulate_writes_raw_and_keys(case):
     ball(case)
     assert bpy.ops.breakbricks.simulate() == {"FINISHED"}
-    poses, first = simulate.load_raw(os.path.join(case.files, "raw.npz"))
-    assert poses.shape == (100, 254, 7) and first == 1
+    raw = simulate.load_raw(os.path.join(case.files, "raw.npz"))
+    poses = raw.poses
+    assert poses.shape == (100, 254, 7) and raw.frame_start == 1
+    with np.load(os.path.join(case.files, "plan.npz")) as plan:         # what Preview shows is what happens
+        assert all((plan[name] == getattr(raw.plan, name)).all() for name in plan.files)
     moved = np.abs(poses[-1, :, :3] - poses[0, :, :3]).max(1) > 1
     assert 20 < moved.sum() < 254 and "parts move" in case.settings.result
     assert sum(scene.animated(ob) for ob in case.parts) >= moved.sum()
@@ -188,7 +191,7 @@ def test_check_rest_selects_a_floating_part(case):
     ball(case)
     bpy.context.scene.frame_end = 200
     bpy.ops.breakbricks.simulate()
-    poses, _ = simulate.load_raw(os.path.join(case.files, "raw.npz"))
+    poses = simulate.load_raw(os.path.join(case.files, "raw.npz")).poses
     case.activate(case.empty)
     bpy.ops.breakbricks.check_rest()
     lying = {n for n, ob in enumerate(case.parts) if ob.select_get()}

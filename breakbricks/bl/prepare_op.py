@@ -57,7 +57,7 @@ def work(context, empty):
     np.savez(os.path.join(fresh, "request.npz"), local=local, empty=world)
     for name in ("net.npz", "shapes.npz", "request.npz", "model.json"):
         os.replace(os.path.join(fresh, name), os.path.join(folder, name))
-    for name in ("job.npz", "raw.npz", "raw.json"):         # belongs to the old numbers
+    for name in ("job.npz", "raw.npz", "raw.json", "plan.npz"):         # belongs to the old numbers
         if os.path.exists(os.path.join(folder, name)):
             os.remove(os.path.join(folder, name))
     new_number = {}

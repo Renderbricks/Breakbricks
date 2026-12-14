@@ -118,7 +118,7 @@ def test_release_at_frame_moves_the_selection_as_one_piece(case):
     case.activate(*[case.parts[n] for n in some])
     bpy.context.scene.frame_set(25)
     bpy.ops.breakbricks.release_at_frame()
-    *_, result, _ = plan(case)
+    *_, result, _, _ = plan(case)
     row = int(np.searchsorted(result.frames, 25, "right")) - 1
     assert result.frames[row] == 25 and len({int(result.labels[row][n]) for n in some}) == 1
     assert result.dynamic[row][list(some)].all() and not result.dynamic[0].any()
