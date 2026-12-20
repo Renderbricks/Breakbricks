@@ -9,6 +9,7 @@ from . import poses as P
 
 _OBSTACLE = R.InteractionGroups(R.Group(1 << nesting.OBSTACLE), R.Group(nesting.ALL))
 _NOBODY = R.InteractionGroups(R.Group(0), R.Group(0))
+_AT_HOME = np.array([0, 0, 0, 1.0, 0, 0, 0])
 _STANDS, _MOVES, _LED = 0, 1, 2         # kinds of bodies that hold parts
 _SCALE = 0.01               # geometry questions: mm -> engine units of 10 cm, where its tolerances are at home
 
@@ -140,6 +141,10 @@ class RapierEngine:
         self._pushers = {}                          # key -> Pusher
         self._spin = {}                             # handle of a moving body -> squared radius of its inertia
         self._force = None                          # what pressed() found last
+        self._ear = None                            # collects the knocks; None: nobody listens
+        self._seats = {}                            # collider -> (its part, its own pose in the part; None: the same)
+        self._chunked = []                          # per part: it moves together with others
+        self._before = {}                           # number of a body -> its motion before the last step
         self._past, self._braked = [], set()        # the last frames (poses, owners); numbers of bodies that rock
         self._gather()
 
@@ -211,7 +216,11 @@ class RapierEngine:
         self.world.rigid_bodies[self._bodies[self._owner[part]][0]].set_next_kinematic_position(self._place(pose))
         self._pose[part] = pose
 
-    def regroup(self, labels, dynamic):
+    def listen(self, quiet):
+        self._ear, self._quiet = R.ChannelEventCollector(), quiet * 1000 * self.s.scale
+        self.world.event_handler = self._ear
+
+    def regroup(self, labels, dynamic, touched=None):
         if self._nest is None:
             self.nest(np.empty((0, 2)), np.full(len(self._pose), -1), np.empty((0, 3)), self._pose)
         self._read()
@@ -231,8 +240,12 @@ class RapierEngine:
             moved = was is not None and old[was][2] == _MOVES
             if kind == _MOVES and moved and was not in motion:
                 motion[was] = self._motion(old[was][0])
-            self._add(parts, kind, motion.get(was) if moved else None)
+            flies = touched is not None and was in self._before and not touched[parts].any()
+            self._add(parts, kind, None if not moved else self._before[was] if flies else motion.get(was))
         for number in old.keys() - kept:
+            if self._ear is not None:
+                for handle in self.world.rigid_bodies[old[number][0]].colliders:
+                    self._seats.pop(handle, None)
             self.world.remove_body(old[number][0])
             self._spin.pop(old[number][0], None)
         self._owner = {part: number for number, body in self._bodies.items() for part in body[1]}
@@ -242,6 +255,11 @@ class RapierEngine:
     def step(self):
         for pusher in self._pushers.values():
             self._push(pusher)
+        if self._ear is not None:
+            self._ear.clear()
+            self._before = {number: self._motion(handle) for number, (handle, parts, kind, _) in self._bodies.items()
+                            if kind == _MOVES and len(parts) > 1
+                            and not self.world.rigid_bodies[handle].is_sleeping}
         self.world.step()
 
     def part_poses(self):
@@ -253,7 +271,9 @@ class RapierEngine:
         free, changed = self._nest.look(pose)
         for part, stud in free:
             handle, parts, _, local = self._bodies[self._owner[part]]
-            self.world.add_collider(self._stud_on(part, stud, local[parts.index(part)]), handle)
+            made = self.world.add_collider(self._stud_on(part, stud, local[parts.index(part)]), handle)
+            if self._ear is not None:
+                self._seats[made] = part, nesting.stud_pose(self._studs[part][stud])
         for part in changed:
             groups = self._groups(part)
             for handle in self.world.rigid_bodies[self._bodies[self._owner[part]][0]].colliders:
@@ -281,6 +301,41 @@ class RapierEngine:
                         out[part] += force
         self._force = out
         return out
+
+    def knocks(self):
+        out, seats, chunked, pair_of = [], self._seats, self._chunked, self.world.narrow_phase.contact_pair
+        newton = 1 / (1000 * self.s.scale)
+        for event in self._ear.drain_contact_force_events():
+            one, two = event.collider1, event.collider2
+            a, b = seats.get(one), seats.get(two)           # None: an obstacle
+            hit_a, hit_b = a is not None and chunked[a[0]], b is not None and chunked[b[0]]
+            if hit_a or hit_b:
+                force, pair = event.total_force_magnitude * newton, pair_of(one, two)
+                first = pair.collider1 == one
+                if hit_a:
+                    out.append((a[0], force, (pair, first, a[1])))
+                if hit_b:
+                    out.append((b[0], force, (pair, not first, b[1])))
+        return out
+
+    def loads(self, knocks):
+        rows, seats = [], []                                # a row per point: number of the knock, normal, impulse, place
+        for number, (_, _, (pair, first, seat)) in enumerate(knocks):
+            seats.append(_AT_HOME if seat is None else seat)
+            for manifold in pair.manifolds:
+                n = manifold.local_n1 if first else manifold.local_n2
+                points = manifold.points                    # at most four are solved, others keep an old impulse
+                for point in (points[solved.contact_id] for solved in manifold.data.solver_contacts):
+                    if point.impulse > 0:
+                        at = point.local_p1 if first else point.local_p2
+                        rows.append((number, n.x, n.y, n.z, point.impulse, at.x, at.y, at.z))
+        rows = np.array(rows, float).reshape(-1, 8)
+        of, seats = rows[:, 0].astype(np.int64), np.array(seats, float).reshape(-1, 7)
+        turn = seats[of, 3:]
+        newton = 1 / (self.world.integration_parameters.dt * 1000 * self.s.scale)
+        force = P.rotate(turn, -rows[:, 1:4] * rows[:, 4:5] * newton)       # the normal leads out of the part
+        torque = np.cross(P.rotate(turn, rows[:, 5:] / self.k) + seats[of, :3], force)
+        return tuple(np.stack([np.bincount(of, v[:, c], len(knocks)) for c in range(3)], 1) for v in (force, torque))
 
     # -- pushing and calming --------------------------------------------------------------------------------------
     def _push(self, pusher):
@@ -396,13 +451,18 @@ class RapierEngine:
             body = body.linear_damping(self.s.linear_damping).angular_damping(self.s.angular_damping).can_sleep(
                 self.s.can_sleep)
         local = P.relative(origin[None], pose)
-        colliders = []
+        colliders, seats = [], []
         for p, at in zip(parts, local, strict=True):
             place = self._place(at)
             colliders += [self._skin(R.Collider.new(shape).position(place).mass(self._mass[p] * share), p)
                           for shape, share in self._shapes[p]]
-            colliders += [self._stud_on(p, stud, at) for stud in np.flatnonzero(self._nest.covered[p] == 0).tolist()]
+            bare = np.flatnonzero(self._nest.covered[p] == 0).tolist()
+            colliders += [self._stud_on(p, stud, at) for stud in bare]
+            if self._ear is not None:
+                seats += [(p, None)] * len(self._shapes[p]) + [(p, nesting.stud_pose(self._studs[p][s])) for s in bare]
         handle = self.world.add_body(body.position(self._place(origin)), colliders)
+        if self._ear is not None:
+            self._seats.update(zip(self.world.rigid_bodies[handle].colliders, seats, strict=True))
         if motion is not None and kind == _MOVES:
             linear, spin, centre = motion
             body = self.world.rigid_bodies[handle]
@@ -425,6 +485,9 @@ class RapierEngine:
         return R.InteractionGroups(R.Group(int(self._nest.member[part])), R.Group(int(self._nest.see[part])))
 
     def _skin(self, collider, part):
+        if self._ear is not None:
+            collider = collider.active_events(R.ActiveEvents.CONTACT_FORCE_EVENTS).contact_force_event_threshold(
+                self._quiet)
         return collider.friction(self.friction).restitution(self.s.restitution).collision_groups(
             self._groups(part)).user_data(part)
 
@@ -439,6 +502,10 @@ class RapierEngine:
         self._who = np.array([p for body in moving for p in body[1]], np.int64)
         self._of = np.repeat(np.arange(len(moving)), [len(body[1]) for body in moving]) if moving else self._who
         self._local = np.concatenate([body[3] for body in moving]) if moving else np.empty((0, 7))
+        many = np.zeros(len(self._pose), bool)
+        for body in moving:
+            many[body[1]] = len(body[1]) > 1
+        self._chunked = many.tolist()
 
     def _read(self):
         if self._handles:

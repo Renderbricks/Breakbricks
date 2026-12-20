@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-from . import child
+from . import child, impact, load
 from . import poses as P
 from .bonds import Bonds, Breaks
 from .chunks import Plan
@@ -49,6 +49,7 @@ class Setup:
     mass: np.ndarray        # (n,) g
     colliders: list
     driven: dict            # part -> (n_frames, 7): led along its own keys
+    joints: load.Joints | None = None       # rows as in Breaks.pairs, in sim space where the parts are whole
 
     @property
     def n_frames(self):
@@ -63,6 +64,7 @@ class Raw:
     plan: Plan              # the chunks as they were, with what gave way
     opened_at: np.ndarray   # (m,) int64: the frame every connection opened at, NEVER: closed at the end
     yielded: np.ndarray     # (k, 2) int64: frame and part of everything that gave way under pressure, in order
+    on_impact: np.ndarray   # (m,) bool: opened because the chunk was knocked
 
 
 def run(setup, bonds, engine, progress=None):
@@ -73,6 +75,10 @@ def run(setup, bonds, engine, progress=None):
         path = setup.driven.get(part)
         engine.add_part(part, setup.pieces[part], setup.studs[part], setup.mass[part],
                         setup.rest[part] if path is None else path[0], led=path is not None)
+    watch = None
+    if bonds.breaks.impact_n > 0 and setup.joints is not None:
+        watch = impact.Impact(setup.joints, bonds.breaks.impact_n, setup.time_scale / (setup.fps * setup.substeps))
+        engine.listen(impact.QUIET_N)
     engine.nest(setup.nested, setup.colour, setup.cover, setup.whole)
     led = [(engine.move_part, part, path) for part, path in sorted(setup.driven.items())]
     for key, collider in enumerate(setup.colliders):
@@ -99,10 +105,14 @@ def run(setup, bonds, engine, progress=None):
                 for move, key, path in paths:
                     move(key, path[step])
                 engine.step()
-                if hold > 0 and step % look == 0 and dynamic.any() and bonds.give_way(
-                        engine.pressed(LEAST * hold), setup.frame_start + k - 1):
+                # everything is asked of the engine before anything changes: a regroup ends its contacts
+                changed, touched = hold > 0 and step % look == 0 and dynamic.any() and bonds.give_way(
+                    engine.pressed(LEAST * hold), setup.frame_start + k - 1), None
+                if watch is not None and dynamic.any():
+                    touched = watch.look(engine, labels, dynamic, bonds, setup.frame_start + k - 1)
+                if changed or touched is not None:
                     labels, dynamic = bonds.groups(setup.frame_start + k - 1)
-                    engine.regroup(labels, dynamic)
+                    engine.regroup(labels, dynamic, touched)
                     moving |= dynamic
             pose, take = engine.frame_done(), free[moving[free]]
             out[k, take] = pose[take]
@@ -143,6 +153,7 @@ def _head(data):
 
 
 _BREAKS = ("pairs", "frame", "anchored", "anchor_until", "unit", "firm", "yields")
+_JOINTS = ("kind", "count", "at", "way", "centre", "mass", "spin2", "radius")
 
 
 def save_job(path, setup, breaks, settings):
@@ -158,6 +169,9 @@ def save_job(path, setup, breaks, settings):
     head = {name: getattr(setup, name) for name in ("frame_start", "frame_end", "fps", "substeps", "time_scale",
                                                     "friction")}
     head.update(format=FORMAT, engine=asdict(settings), hold_n=float(breaks.hold_n))
+    head["impact_n"] = float(breaks.impact_n)
+    if setup.joints is not None:
+        arrays.update({"joint_" + name: getattr(setup.joints, name) for name in _JOINTS})
     head["colliders"] = [_pack(c.shape, f"collider_{i}", arrays) for i, c in enumerate(setup.colliders)]
     head["strength"] = [float(c.strength) for c in setup.colliders]
     for i, collider in enumerate(setup.colliders):
@@ -184,8 +198,10 @@ def load_job(path):
         engine = {name: tuple(v) if isinstance(v, list) else v for name, v in head["engine"].items()}
         setup = Setup(head["frame_start"], head["frame_end"], head["fps"], head["substeps"], head["time_scale"],
                       data["gravity"], head["friction"], data["rest"], pieces, studs,
-                      *(data[name] for name in ("nested", "colour", "cover", "whole", "mass")), colliders, driven)
-        breaks = Breaks(*(data["break_" + name] for name in _BREAKS), head["hold_n"])
+                      *(data[name] for name in ("nested", "colour", "cover", "whole", "mass")), colliders, driven,
+                      load.Joints(data["break_pairs"], *(data["joint_" + name] for name in _JOINTS))
+                      if "joint_kind" in data else None)
+        breaks = Breaks(*(data["break_" + name] for name in _BREAKS), head["hold_n"], head["impact_n"])
     return setup, breaks, EngineSettings(**engine)
 
 
@@ -193,7 +209,8 @@ def save_raw(path, poses, frame_start, bonds):
     plan = bonds.plan()
     _write(path, {"format": np.int64(FORMAT), "poses": poses, "frame_start": np.int64(frame_start),
                   "plan_frames": plan.frames, "plan_labels": plan.labels, "plan_dynamic": plan.dynamic,
-                  "opened_at": bonds.opened_at, "yielded": np.array(bonds.yielded, np.int64).reshape(-1, 2)})
+                  "opened_at": bonds.opened_at, "yielded": np.array(bonds.yielded, np.int64).reshape(-1, 2),
+                  "on_impact": bonds.on_impact})
 
 
 def load_raw(path):
@@ -202,7 +219,7 @@ def load_raw(path):
             raise Outdated("made by another version of Breakbricks")
         return Raw(data["poses"], int(data["frame_start"]),
                    Plan(data["plan_frames"], data["plan_labels"], data["plan_dynamic"]), data["opened_at"],
-                   data["yielded"])
+                   data["yielded"], data["on_impact"])
 
 
 def main(argv):

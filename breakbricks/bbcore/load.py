@@ -4,7 +4,7 @@ The physics engine moves a chunk as one body and knows nothing of its inside. He
 per connection: the knocks from outside, minus what moves the chunk as a whole, are spread over the net so that every
 part is in balance. What a spring carries is what its studs have to hold. The idea comes from Physika (see CREDITS.md),
 the code is our own. Units: mm, N, N mm, tonnes (g * 1e-6), so that N = t * mm/s2."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -42,6 +42,13 @@ def joints_of(net, shapes):
                   np.divide(way, size, out=np.zeros_like(way), where=size > 1e-6), shapes.centre.astype(float),
                   shapes.mass * 1e-6, ((shapes.box_max - shapes.box_min) ** 2).sum(1) / 18.0,
                   shapes.radius.astype(float))
+
+
+def turned(joints, to_sim):
+    """The joints of model space in the space of the simulation. A part's own frame there has the axes of sim space at
+    rest (model.Shapes.placed), so the loads an engine reads in a part's frame fit these joints however it lies now"""
+    turn, at = np.asarray(to_sim, float)[:3, :3].T, np.asarray(to_sim, float)[:3, 3]
+    return replace(joints, at=joints.at @ turn + at, centre=joints.centre @ turn + at, way=joints.way @ turn)
 
 
 def _cross_matrix(v):
@@ -178,7 +185,7 @@ def use(force, moment, way, kind, count):
     pull = (force * way).sum(1)
     side = np.linalg.norm(force - pull[:, None] * way, axis=1)
     pry = np.linalg.norm(moment, axis=1) / (4 * np.sqrt(count) + 4)
-    stud = np.maximum(np.maximum(pull, 0) + np.maximum(pry + np.minimum(pull, 0), 0), side / 4) / count
+    stud = np.maximum(np.maximum(pull + pry, 0), side / 4) / count
     slide = np.maximum(np.abs(pull), side / 10) / (2 * count)
     other = (np.linalg.norm(force, axis=1) + pry) / (2 * count)
     known = (way != 0).any(1)

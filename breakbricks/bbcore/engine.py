@@ -29,9 +29,13 @@ class Engine(Protocol):
     def move_part(self, part: int, pose: np.ndarray) -> None:
         """The same for a led part"""
 
-    def regroup(self, labels: np.ndarray, dynamic: np.ndarray) -> None:
+    def listen(self, quiet: float) -> None:
+        """Tell knocks of at least quiet N from now on. Before the first regroup; without it none are told"""
+
+    def regroup(self, labels: np.ndarray, dynamic: np.ndarray, touched: np.ndarray | None = None) -> None:
         """Parts with the same label are one body from now on; what is not dynamic stands still. Pieces of a chunk
-        take its motion with them, chunks whose members stay the same are left alone."""
+        take its motion with them, chunks whose members stay the same are left alone. touched (n,) bool: the chunks
+        break from a knock on these parts; pieces without any of them take the motion from before the last step"""
 
     def step(self) -> None: ...
 
@@ -43,3 +47,11 @@ class Engine(Protocol):
 
     def pressed(self, least: float) -> np.ndarray:
         """(n,) N on every standing part from moving ones in the last step; contacts below least are left out"""
+
+    def knocks(self) -> list[tuple[int, float, object]]:
+        """What met moving chunks of several parts in the last step: (part, N, contact). N is
+        never too small, loads() is exact. Ask before the next regroup"""
+
+    def loads(self, knocks: list) -> tuple[np.ndarray, np.ndarray]:
+        """(force (k, 3) N, torque (k, 3) N mm about the part's origin) of knocks, each in its part's own frame.
+        Knocks of earlier steps stay valid"""

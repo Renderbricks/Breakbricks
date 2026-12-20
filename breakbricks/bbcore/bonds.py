@@ -20,6 +20,7 @@ class Breaks:
     firm: np.ndarray                # (m,) bool: pressure never opens it
     yields: np.ndarray              # (n,) bool: may give way under pressure
     hold_n: float = 0.0             # the force a standing part holds, N; 0: nothing gives way
+    impact_n: float = 0.0           # what a stud holds when a chunk is knocked, N; 0: nothing breaks on impact
 
 
 def known(n_parts, pairs, frame, anchored, anchor_until=None):
@@ -35,6 +36,7 @@ class Bonds:
         self.breaks, self.first = breaks, frame_start
         self.open = np.zeros(len(breaks.pairs), bool)
         self.opened_at = np.full(len(breaks.pairs), NEVER, np.int64)
+        self.on_impact = np.zeros(len(breaks.pairs), bool)
         self.yielded = []                           # (frame, part) in the order it happened
         self.loose = np.zeros(len(breaks.anchored), bool)
         self._over = np.zeros(len(breaks.anchored), bool)      # pressed too hard at the last look
@@ -66,6 +68,14 @@ class Bonds:
             self.loose |= mine
             self.yielded.append((int(frame), part))
         return len(self.yielded) > was
+
+    def knocked(self, rows, frame):
+        """rows: (m,) bool, asked for more than they hold. What may open does. True: the chunks may have changed"""
+        rows = rows & ~self.breaks.firm & ~self.open
+        self.open |= rows
+        self.opened_at[rows] = frame
+        self.on_impact |= rows
+        return bool(rows.any())
 
     def groups(self, frame):
         """(chunk of every part, whether it moves) from this frame on"""
