@@ -139,7 +139,8 @@ def impact(prepared, net):
     if share <= 0 or not len(net.pairs):
         return None, 0.0
     joints = load.joints_of(net, prepared.shapes)
-    return load.turned(joints, prepared.to_sim), load.hold(share, load.standard_knock(joints))
+    knock, least = load.standards(joints, prepared.shapes.box_min[:, 1])
+    return load.turned(replace(joints, least=least), prepared.to_sim), load.hold(share, knock)
 
 
 def engine_settings():

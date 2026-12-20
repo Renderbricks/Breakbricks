@@ -1,4 +1,6 @@
 """From the knocks to what opens, with an engine that only hands over what the test wrote down."""
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from bbcore import impact as I
@@ -82,6 +84,13 @@ def test_pressure_closes_studs_and_opens_what_is_only_fastened():
 
 def test_a_firm_connection_never_opens():
     assert not play(line(), [pull(400.0)] * 5, firm=True)[0].open.any()
+
+
+def test_a_connection_holds_its_least():
+    """However soft the slider is: what the model's own weight asks never opens it"""
+    joints = replace(line(), least=np.array([5.0]))
+    assert not play(joints, [pull(4.0)] * 20)[0].open.any()
+    assert play(joints, [pull(5.5)] * 20)[0].open.all()
 
 
 def test_the_weakest_connection_opens():

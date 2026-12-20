@@ -146,7 +146,7 @@ def tower(height=100.0, side=False, kind=STUD, frames=12, count=8.0):
 
 def drop(job, share, firm=False):
     """share: what it holds, in standard knocks"""
-    breaks = replace(T.plan_of(job, [[0, 1]], [NEVER]), impact_n=share * L.standard_knock(job.joints),
+    breaks = replace(T.plan_of(job, [[0, 1]], [NEVER]), impact_n=share * L.standards(job.joints)[0],
                      firm=np.array([firm]))
     bonds = Bonds(breaks, 1)
     poses, _ = T.simulate(job, bonds)
@@ -182,6 +182,7 @@ def test_the_same_drop_breaks_the_same_way_twice():
 
 def test_files_carry_the_impact(tmp_path):
     job = tower(side=True)
+    job = replace(job, joints=replace(job.joints, least=np.array([0.0005])))
     breaks = replace(T.plan_of(job, [[0, 1]], [NEVER]), impact_n=0.001)
     S.save_job(tmp_path / "job.npz", job, breaks, EngineSettings())
     back, breaks2, _ = S.load_job(tmp_path / "job.npz")

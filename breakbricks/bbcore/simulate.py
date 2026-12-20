@@ -152,7 +152,7 @@ def _head(data):
 
 
 _BREAKS = ("pairs", "frame", "anchored", "anchor_until", "unit", "firm", "yields")
-_JOINTS = ("kind", "count", "at", "way", "centre", "mass", "spin2", "radius")
+_JOINTS = ("kind", "count", "at", "way", "centre", "mass", "spin2", "radius", "least")
 
 
 def save_job(path, setup, breaks, settings):
@@ -170,7 +170,8 @@ def save_job(path, setup, breaks, settings):
     head.update(format=FORMAT, engine=asdict(settings), hold_n=float(breaks.hold_n))
     head["impact_n"] = float(breaks.impact_n)
     if setup.joints is not None:
-        arrays.update({"joint_" + name: getattr(setup.joints, name) for name in _JOINTS})
+        arrays.update({"joint_" + name: getattr(setup.joints, name) for name in _JOINTS
+                       if getattr(setup.joints, name) is not None})
     head["colliders"] = [_pack(c.shape, f"collider_{i}", arrays) for i, c in enumerate(setup.colliders)]
     head["strength"] = [float(c.strength) for c in setup.colliders]
     for i, collider in enumerate(setup.colliders):
@@ -198,7 +199,7 @@ def load_job(path):
         setup = Setup(head["frame_start"], head["frame_end"], head["fps"], head["substeps"], head["time_scale"],
                       data["gravity"], head["friction"], data["rest"], pieces, studs,
                       *(data[name] for name in ("nested", "colour", "cover", "whole", "mass")), colliders, driven,
-                      load.Joints(data["break_pairs"], *(data["joint_" + name] for name in _JOINTS))
+                      load.Joints(data["break_pairs"], **{name: data["joint_" + name] for name in _JOINTS if "joint_" + name in data})
                       if "joint_kind" in data else None)
         breaks = Breaks(*(data["break_" + name] for name in _BREAKS), head["hold_n"], head["impact_n"])
     return setup, breaks, EngineSettings(**engine)

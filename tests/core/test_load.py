@@ -133,16 +133,54 @@ def wall(masses=1.0, studs=1.0, n=12):
 
 
 def test_the_standard_knock_follows_mass_and_studs():
-    knock = L.standard_knock(wall())
-    assert knock > 0 and knock == L.standard_knock(wall())
-    assert L.standard_knock(wall(masses=2)) == pytest.approx(2 * knock)
-    assert L.standard_knock(wall(studs=2)) == pytest.approx(knock / 2, rel=0.35)  # prying grows slower
+    knock = L.standards(wall())[0]
+    assert knock > 0 and knock == L.standards(wall())[0]
+    assert L.standards(wall(masses=2))[0] == pytest.approx(2 * knock)
+    assert L.standards(wall(studs=2))[0] == pytest.approx(knock / 2, rel=0.35)  # prying grows slower
 
 
 def test_the_standard_knock_of_loose_parts_is_nothing():
     w = wall(n=3)
     none = L.Joints(w.pairs[:0], w.kind[:0], w.count[:0], w.at[:0], w.way[:0], w.centre, w.mass, w.spin2, w.radius)
-    assert L.standard_knock(none) == 0.0
+    assert L.standards(none)[0] == 0.0
+
+
+def test_a_connection_holds_what_the_models_weight_asks():
+    """A long row of parts lying on its end part: least is three times that, and grows with the mass"""
+    row = wall()
+    knock, least = L.standards(row)
+    assert (least > 0).all() and least.max() < knock
+    total, size = row.mass.sum(), np.ptp(row.centre[:, 2]) + 24
+    ratio = L.CARRIES * L.GRAVITY * L.TAU / np.sqrt(2 * L.GRAVITY * size)
+    assert least.max() >= ratio * knock and total > 0
+    assert np.allclose(L.standards(wall(masses=2))[1], 2 * least)
+
+
+def test_a_model_may_stand_on_each_of_its_feet():
+    """A table: the top hangs on four legs. Upright, every leg holds three times the whole weight"""
+    legs = np.array([[x, 0.0, y] for x in (-40.0, 40) for y in (-40.0, 40)])
+    centre = np.concatenate([[[0, 20.0, 0]], legs])
+    pairs = np.stack([np.zeros(4, int), np.arange(1, 5)], 1)
+    table = L.Joints(pairs, np.full(4, OTHER, np.uint8), np.ones(4), legs + [0, 10.0, 0], np.zeros((4, 3)), centre,
+                     np.array([1e-4, 1e-6, 1e-6, 1e-6, 1e-6]), np.full(5, 100.0), np.full(5, 12.0))
+    low = np.array([15.0, -10, -10, -9.5, 0])                           # the last leg is too short: no foot
+    _, without = L.standards(table)
+    _, least = L.standards(table, low)
+    weight = 1e-4 * L.GRAVITY
+    assert (least[:3] >= 0.9 * 3 * weight / 2).all() and (least >= without).all()
+    assert least[3] == pytest.approx(max(without[3], least[3])) and least[0] > without.min()
+
+
+def test_every_group_of_a_model_carries_itself():
+    """Two separate builds: the knock is that of the bigger one, the least of each its own"""
+    big, small = wall(n=12), wall(n=5)
+    both = L.Joints(np.concatenate([big.pairs, small.pairs + 12]), np.r_[big.kind, small.kind],
+                    np.r_[big.count, small.count], np.r_[big.at, small.at + 500], np.r_[big.way, small.way],
+                    np.r_[big.centre, small.centre + 500], np.r_[big.mass, small.mass], np.r_[big.spin2, small.spin2],
+                    np.r_[big.radius, small.radius])
+    knock, least = L.standards(both)
+    assert knock == pytest.approx(L.standards(big)[0])
+    assert np.allclose(least, np.r_[L.standards(big)[1], L.standards(small)[1]])
 
 
 def test_reach_is_never_below_what_a_load_asks():
@@ -180,6 +218,6 @@ def test_a_real_model_is_solved_fast_and_its_standard_knock_is_the_measured_one(
                                                  vendor.load("ldraw_snap").fits), engine)
     joints = L.joints_of(found, model.shapes_of(galaxy, engine))
     start = time.perf_counter()
-    knock = L.standard_knock(joints)
+    knock = L.standards(joints)[0]
     seconds = time.perf_counter() - start
     assert knock == pytest.approx(2.849, rel=0.01) and seconds < 1.0    # run 261220_impact_load

@@ -30,6 +30,8 @@ class Impact:
     def __init__(self, joints, hold, dt, skip=True):
         """joints: load.Joints in sim space at rest; hold: N per stud; dt: s of a step; skip: False solves everything"""
         self.joints, self.hold, self.skip = joints, hold, skip
+        least = np.zeros(len(joints.pairs)) if joints.least is None else joints.least
+        self.share = hold / np.maximum(hold, least)         # what holds more is asked for less
         self.window = max(1, round(load.TAU / dt))
         self.ring = []                              # the last steps: chunk -> [(part, N, contact)]
         self.nets, self.labels = {}, None
@@ -81,11 +83,12 @@ class Impact:
                                              j.count[rows]))
 
     def _need(self, net, knocks, engine):
-        """(rows,) N per stud that the mean of the knocks asks of the connections; None: less than they hold"""
+        """(rows,) what the mean of the knocks asks of the connections, to compare with hold; None: less than that"""
         j, parts, rows = self.joints, net.parts, net.rows
         body, way = (j.centre[parts], j.mass[parts], j.spin2[parts]), (j.way[rows], j.kind[rows], j.count[rows])
+        share = self.share[rows]
         if self.skip and net.reach is None and net.solved >= OFTEN and len(parts) <= BIG:
-            net.reach = load.reach(net.solver, *body, *way)
+            net.reach = load.reach(net.solver, *body, *way, share)
             far = np.linalg.norm(net.reach[:, :3], axis=1) + (j.radius[parts] + PROUD_MM) * np.linalg.norm(
                 net.reach[:, 3:], axis=1)
             net.far = dict(zip(parts.tolist(), far.tolist(), strict=True))
@@ -101,7 +104,7 @@ class Impact:
             if net.last[2] + (more * net.reach).sum() < self.hold:
                 self.skipped += 1
                 return None
-        need = load.use(*net.solver.solve(load.left_over(force, torque, *body)), *way)
+        need = load.use(*net.solver.solve(load.left_over(force, torque, *body)), *way) * share
         net.last, net.solved = (force, torque, need.max(initial=0)), net.solved + 1
         self.solved += 1
         return need

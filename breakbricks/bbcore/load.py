@@ -1,4 +1,4 @@
-"""What a knock asks of every connection inside a rigid chunk. Start reading at standard_knock().
+"""What a knock asks of every connection inside a rigid chunk. Start reading at standards().
 
 The physics engine moves a chunk as one body and knows nothing of its inside. Here the chunk is a net of springs, one
 per connection: the knocks from outside, minus what moves the chunk as a whole, are spread over the net so that every
@@ -16,6 +16,9 @@ TAU = 0.004                 # s: a knock lasts this long (run 261220_impact_load
 GRAVITY = 9810.0            # mm/s2
 WAYS = 24                   # directions of the standard knock
 KNOCK_SHARE = 0.9           # the standard knock is what so many of all connections, over all directions, get along with
+UP = np.array([0.0, 1, 0])  # of a model in its own space
+FOOT_MM = 1.0               # parts that reach down this close to the lowest point carry the model
+CARRIES = 3.0               # a connection holds at least so many times what the model's own weight asks of it
 SOFTEST, STEPS = 8.0, 32.0  # slider 0: holds 8 standard knocks, slider 1: 32 times less
 STUD, PIN, AXLE = (KIND.index(kind) for kind in ("stud", "pin/bar", "axle"))
 
@@ -32,6 +35,7 @@ class Joints:
     mass: np.ndarray        # (n,) t
     spin2: np.ndarray       # (n,) mm2: radius of gyration, squared
     radius: np.ndarray      # (n,) mm
+    least: np.ndarray | None = None         # (m,) N per stud it holds in any case (standards); None: 0
 
 
 def joints_of(net, shapes):
@@ -192,10 +196,10 @@ def use(force, moment, way, kind, count):
     return np.where(known & (kind == STUD), stud, np.where(known & ((kind == PIN) | (kind == AXLE)), slide, other))
 
 
-def reach(solver, centre, mass, spin2, way, kind, count, at_once=600):
+def reach(solver, centre, mass, spin2, way, kind, count, share=1.0, at_once=600):
     """(k, 6): the most that 1 N (1 N mm) on one part, along one axis, can ask of any connection. use() is convex and
     grows in proportion, so a load never asks more than the sum of |load| * reach: what is below the hold need not be
-    solved at all"""
+    solved at all. share: factor per connection on what it is asked"""
     n = len(centre)
     total, arm, inverse = _whole(centre, mass, spin2)
     cross = _cross_matrix(arm)
@@ -212,39 +216,74 @@ def reach(solver, centre, mass, spin2, way, kind, count, at_once=600):
         force, moment = (v.transpose(2, 0, 1).reshape(-1, 3) for v in solver.solve(load))
         rows = [np.tile(v, (len(column),) + (1,) * (v.ndim - 1)) for v in (way, kind, count)]
         need = np.maximum(use(force, moment, *rows), use(-force, -moment, *rows))
-        out[column] = need.reshape(len(column), -1).max(1)
+        out[column] = (need.reshape(len(column), -1) * share).max(1)
     return out.reshape(n, 6)
 
 
-def standard_knock(joints):
-    """N per stud that a fall from the model's own length asks of its connections: the biggest group of parts lands on
-    its outermost part and stands within TAU, once from each of WAYS directions. This makes the slider fit every size"""
+def standards(joints, low=None):
+    """(the standard knock, least): what the model itself says about its connections, both in N per stud.
+
+    The standard knock is what a fall from the model's own length asks: its biggest group of parts lands on the
+    outermost part and stands within TAU, once from each of WAYS directions. It makes the slider fit every size.
+    least (m,): a model that stands carries itself, whatever the rule of thumb in use() says. So a connection holds at
+    least CARRIES times what the weight of its group asks of it, standing on its outermost part in any direction, and
+    standing upright on any single one of its feet. low (n,): how far down every part reaches, mm in model space"""
     from .net import components
-    if not len(joints.pairs):
-        return 0.0
+    least, knock = np.zeros(len(joints.pairs)), 0.0
     group = components(len(joints.centre), joints.pairs)
-    mine = np.flatnonzero(group == np.bincount(group).argmax())
-    row = group[joints.pairs[:, 0]] == group[mine[0]]
-    new = np.zeros(len(joints.centre), np.int64)
-    new[mine] = np.arange(len(mine))
-    centre, mass, spin2, radius = (v[mine] for v in (joints.centre, joints.mass, joints.spin2, joints.radius))
+    size = np.bincount(group)
+    for number in np.flatnonzero(size > 1):
+        parts, row = np.flatnonzero(group == number), np.flatnonzero(group[joints.pairs[:, 0]] == number)
+        solver = Solver(joints.centre[parts], np.searchsorted(parts, joints.pairs[row]), joints.at[row],
+                        joints.count[row])
+        need, weight = _landings(joints, parts, row, solver)
+        least[row] = CARRIES * (need * weight[:, None]).max(0)
+        if low is not None:
+            feet = np.flatnonzero(low[parts] < low[parts].min() + FOOT_MM)
+            least[row] = np.maximum(least[row], CARRIES * _standing(joints, parts, row, solver, feet))
+        if number == size.argmax():
+            knock = float(np.quantile(need, KNOCK_SHARE))
+    return knock, least
+
+
+def _standing(joints, parts, row, solver, feet, at_once=100):
+    """(r,) N per stud: the most that the weight asks when it rests on one of the feet alone"""
+    centre, mass, spin2 = joints.centre[parts], joints.mass[parts], joints.spin2[parts]
+    most = np.zeros(len(row))
+    for start in range(0, len(feet), at_once):
+        some = feet[start:start + at_once]
+        load = np.zeros((len(some), len(parts), 6))
+        for one, foot in zip(load, some, strict=True):
+            force = np.zeros_like(centre)
+            force[foot] = mass.sum() * GRAVITY * UP
+            one[:] = left_over(force, np.zeros_like(centre), centre, mass, spin2)
+        force, moment = solver.solve(load.transpose(1, 2, 0))
+        for k in range(len(some)):
+            most = np.maximum(most, use(force[..., k], moment[..., k], joints.way[row], joints.kind[row],
+                                        joints.count[row]))
+    return most
+
+
+def _landings(joints, parts, row, solver):
+    """(need (WAYS, r) N per stud in a landing from each direction, (WAYS,) the weight as a share of that knock)"""
+    centre, mass, spin2, radius = (v[parts] for v in (joints.centre, joints.mass, joints.spin2, joints.radius))
     way, kind, count = joints.way[row], joints.kind[row], joints.count[row]
-    solver = Solver(centre, new[joints.pairs[row]], joints.at[row], count)
     size = ((centre + radius[:, None]).max(0) - (centre - radius[:, None]).min(0)).max()
     speed = np.sqrt(2 * GRAVITY * size)
     total, arm, inverse = _whole(centre, mass, spin2)
     turn = np.arange(WAYS) + 0.5                                    # evenly spread over the sphere
     z, angle = 1 - 2 * turn / WAYS, np.pi * (1 + np.sqrt(5)) * turn
     ups = np.stack([np.sqrt(1 - z * z) * np.cos(angle), np.sqrt(1 - z * z) * np.sin(angle), z], 1)
-    need = []
+    need, weight = [], []
     for up in ups:
         first = int((centre @ up - radius).argmin())                # lands first
         lever = np.cross(arm[first] - up * radius[first], up)
-        push = speed / TAU / (1 / total + lever @ inverse @ lever) * up
+        push = speed / TAU / (1 / total + lever @ inverse @ lever)
         force, torque = np.zeros_like(centre), np.zeros_like(centre)
-        force[first], torque[first] = push, np.cross(-up * radius[first], push)
+        force[first], torque[first] = push * up, np.cross(-up * radius[first], push * up)
         need.append(use(*solver.solve(left_over(force, torque, centre, mass, spin2)), way, kind, count))
-    return float(np.quantile(need, KNOCK_SHARE))
+        weight.append(total * GRAVITY / push)
+    return np.array(need), np.array(weight)
 
 
 def hold(share, knock):
