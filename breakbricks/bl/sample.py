@@ -11,6 +11,7 @@ from . import scene as model_scene
 from .job import UserError
 
 SLAB_MM = 500.0                 # a flat obstacle is this thick, so that nothing is pressed through it
+RIM = 120                       # corners that are enough for a round floor
 MANY_FACES = 20_000             # beyond this nobody asks whether a mesh is convex: its triangles do as well
 
 
@@ -180,14 +181,28 @@ def mesh_shape(evaluated, world, middle):
         place = split_rigid(world[None])[0]
         if (middle - (place[:3, :3] @ centre + place[:3, 3])) @ (place[:3, :3] @ normal) > 0:
             normal = -normal
+        points = _rim(points, axes[:2])
         return "HULL", np.concatenate([points, points + normal * SLAB_MM])
     if len(faces) <= MANY_FACES and _closed(faces):
-        _corners, planes = engine_rapier.hull(points[np.unique(faces)])
+        try:
+            _corners, planes = engine_rapier.hull(points[np.unique(faces)])
+        except ValueError:                          # a side with more than 255 corners
+            return "MESH", (points, faces)
         middles = points[faces].mean(1)             # on a convex body every face lies in a plane of the hull
         if all(np.abs(middles[k:k + 1000] @ planes[:, :3].T + planes[:, 3]).min(1).max() < 1e-3 * reach.max()
                for k in range(0, len(middles), 1000)):
             return "HULL", points[np.unique(faces)]
     return "MESH", (points, faces)
+
+
+def _rim(points, plane):
+    """Of flat points with very many corners only those that lie farthest out in RIM directions. Rapier counts the corners
+    of a side of a hull in eight bits, so one with more than 255 is lost without a word"""
+    if len(points) <= RIM:
+        return points
+    turn = np.arange(RIM) * 2 * np.pi / RIM
+    out = np.stack([np.cos(turn), np.sin(turn)], 1) @ plane
+    return points[np.unique([int((points @ way).argmax()) for way in out])]
 
 
 def _closed(faces):

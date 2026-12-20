@@ -180,6 +180,29 @@ def test_obstacles_become_slab_hull_or_mesh(case):
     assert any("Nothing" in note for note in sampled.notes)
 
 
+@pytest.mark.parametrize("corners", [64, 256, 300, 400])
+def test_round_floors_stand_whatever_their_number_of_corners(case, corners):
+    """Rapier loses a side of a hull that has more than 255 corners, and with it the floor"""
+    from breakbricks.bbcore import engine_rapier
+    turn = np.arange(corners) * 2 * np.pi / corners
+    rim = [(2.1 * np.cos(t), 2.1 * np.sin(t)) for t in turn]
+    home = bpy.data.collections.new("Obstacles")
+    bpy.context.scene.collection.children.link(home)
+    add_mesh("Flat", [(x, y, -0.5) for x, y in rim], [tuple(range(corners))], home)
+    k = np.arange(corners).tolist()
+    sides = [(n, (n + 1) % corners, (n + 1) % corners + corners, n + corners) for n in k]
+    add_mesh("Thick", [(x, y, z) for z in (-0.035, 0) for x, y in rim],
+             [tuple(k[::-1]), tuple(n + corners for n in k), *sides], home)
+    case.activate(case.empty)
+    case.settings.colliders.add().collection = home
+    _, sampled, *_ = planned(case)
+    flat, thick = sorted(sampled.colliders, key=lambda c: c.shape[0] == "MESH" or np.ptp(c.shape[1][:, 2]) < 100)
+    assert flat.shape[0] == "HULL" and thick.shape[0] == ("HULL" if corners < 256 else "MESH")
+    for hull in (c.shape[1] for c in (flat, thick) if c.shape[0] == "HULL"):
+        high = np.ptp(hull[:, 2])
+        assert engine_rapier.volume(hull) == pytest.approx(np.pi * 2100 ** 2 * high, rel=3e-3)
+
+
 def test_simulate_writes_raw_and_keys(case):
     ball(case)
     case.settings.hold_n = case.settings.impact = 0                     # nothing gives way
