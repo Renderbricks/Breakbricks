@@ -28,13 +28,13 @@ UP = (0, 1, 0)
 
 
 def test_coaxial_overlap_links():
-    pairs, kind, count, position = rows((0, (0, 0, 0), UP, 4, M), (1, (0, 2, 0), UP, 4, F))
+    pairs, kind, count, position, _way = rows((0, (0, 0, 0), UP, 4, M), (1, (0, 2, 0), UP, 4, F))
     assert pairs.tolist() == [[0, 1]] and KIND[kind[0]] == "stud" and count.tolist() == [1]
     assert np.allclose(position, [[0, 3, 0]])
 
 
 def test_opposite_axes_link():
-    pairs, _kind, _count, position = rows((1, (0, 0, 0), UP, 4, M), (0, (0, 6, 0), (0, -1, 0), 4, F))
+    pairs, _kind, _count, position, _way = rows((1, (0, 0, 0), UP, 4, M), (0, (0, 6, 0), (0, -1, 0), 4, F))
     assert pairs.tolist() == [[0, 1]] and np.allclose(position, [[0, 3, 0]])
 
 
@@ -57,16 +57,42 @@ def test_same_part_and_same_gender_do_not_link():
 
 
 def test_two_studs_are_one_row_with_count_two():
-    pairs, _kind, count, position = rows((0, (0, 0, 0), UP, 4, M), (0, (20, 0, 0), UP, 4, M),
+    pairs, _kind, count, position, _way = rows((0, (0, 0, 0), UP, 4, M), (0, (20, 0, 0), UP, 4, M),
                                          (1, (0, 0, 0), UP, 4, F), (1, (20, 0, 0), UP, 4, F))
     assert pairs.tolist() == [[0, 1]] and count.tolist() == [2] and np.allclose(position, [[10, 2, 0]])
 
 
 def test_clip_and_hinge_labels():
-    _p, kind, _c, _x = rows((0, (0, 0, 0), UP, 8, M), (1, (0, 0, 0), UP, 8, F), kinds=["SNAP_CYL", "SNAP_CLP"])
+    _p, kind, _c, _x, _w = rows((0, (0, 0, 0), UP, 8, M), (1, (0, 0, 0), UP, 8, F), kinds=["SNAP_CYL", "SNAP_CLP"])
     assert KIND[kind[0]] == "clip"
-    _p, kind, _c, _x = rows((0, (0, 0, 0), UP, 8, M), (1, (0, 0, 0), UP, 8, F), kinds=["SNAP_FGR", "SNAP_FGR"])
+    _p, kind, _c, _x, _w = rows((0, (0, 0, 0), UP, 8, M), (1, (0, 0, 0), UP, 8, F), kinds=["SNAP_FGR", "SNAP_FGR"])
     assert KIND[kind[0]] == "hinge"
+
+
+def bricks(lower, upper, studs=((0, 0, 0),)):
+    """Two bricks on each other in LDU (Y down): the studs of the lower one point up into the tubes of the upper one"""
+    up = (0, -1, 0)
+    return rows(*[(lower, at, up, 4, M) for at in studs], *[(upper, at, up, 20, F) for at in studs])
+
+
+def test_way_points_to_where_the_second_part_comes_off():
+    assert np.allclose(bricks(0, 1)[4], [[0, -1, 0]])                    # the upper brick is the second part: up
+    assert np.allclose(bricks(1, 0)[4], [[0, 1, 0]])                     # the lower one is: down
+    assert np.allclose(bricks(0, 1, [(x * 20, 0, 0) for x in range(8)])[4], [[0, -1, 0]])
+
+
+def test_opposite_studs_have_no_common_way():
+    way = rows((0, (0, 0, 0), UP, 4, M), (1, (0, 0, 0), UP, 4, F),
+               (0, (20, 4, 0), (0, -1, 0), 4, M), (1, (20, 4, 0), (0, -1, 0), 4, F))[4]
+    assert np.allclose(way, 0)
+
+
+def test_way_is_turned_into_model_space_like_the_positions():
+    """A stud row of a model: way and the step from part to part agree after LDraw's Y down is gone"""
+    segments = (np.array([0, 1]), np.zeros((2, 3)), np.array([[0, -1.0, 0]] * 2), np.array([4.0, 20.0]), [M, F],
+                ["SNAP_CYL"] * 2)
+    found = net.linked(2, segments, np.zeros(2, np.uint8), fits)
+    assert np.allclose(found.way, [[0, 1, 0]]) and np.allclose(found.position, [[0, 0.8, 0]])
 
 
 def test_far_away_cells_do_not_meet():
@@ -100,12 +126,13 @@ def test_touching_tolerance():
 
 def test_with_fastened_and_round_trip(tmp_path):
     a = net.Net(3, np.array([[0, 1]], np.int32), np.array([0], np.uint8), np.array([2], np.uint16),
-                np.zeros((1, 3), np.float32), np.zeros(3, np.uint8))
+                np.zeros((1, 3), np.float32), np.array([[0, 1, 0]], np.float32), np.zeros(3, np.uint8))
     b = net.with_fastened(a, np.array([[1, 2]]), np.array([[1.0, 2, 3]]))
     assert b.pairs.tolist() == [[0, 1], [1, 2]] and KIND[b.kind[1]] == "fastened" and b.count.tolist() == [2, 1]
+    assert b.way.tolist() == [[0, 1, 0], [0, 0, 0]]                      # a fastened row comes off any way
     net.save(b, tmp_path / "n.npz")
     c = net.load(tmp_path / "n.npz")
-    for name in ("pairs", "kind", "count", "position", "reason"):
+    for name in ("pairs", "kind", "count", "position", "way", "reason"):
         assert (getattr(c, name) == getattr(b, name)).all()
     assert c.n_parts == 3
 
@@ -139,3 +166,17 @@ def test_measured_models_reproduce():
         assert seconds < max(5, 2 * want["s"]), f"{want['model']}: {seconds:.1f} s, stored {want['s']}"
         tested += 1
     assert tested, "none of the stored models was found"
+
+
+@pytest.mark.models
+def test_studs_point_from_the_lower_to_the_upper_part():
+    """In a real model, whichever way its parts are turned: the way leads from the first part to the second"""
+    from bbcore import model
+    galaxy = model.read(vendor.load("zmbx").read_scene(local.model("10497-Galaxy-Explorer.zmbx")),
+                        vendor.load("mb_to_ldraw").read_list(local.DATA)[0],
+                        points.load(os.path.join(local.DATA, "points.json.gz")))
+    found = net.build(galaxy.scene, galaxy.parts, galaxy.table, vendor.load("ldraw_snap").fits)
+    centre = model.shapes_of(galaxy, pytest.importorskip("bbcore.engine_rapier")).centre
+    stud = found.kind == KIND.index("stud")
+    step = centre[found.pairs[stud, 1]] - centre[found.pairs[stud, 0]]
+    assert stud.sum() > 300 and ((step * found.way[stud]).sum(1) > 0).mean() >= 0.95

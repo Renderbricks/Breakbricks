@@ -25,6 +25,8 @@ class Net:
     kind: np.ndarray                # (m,) uint8, index into constants.KIND
     count: np.ndarray               # (m,) uint16, connections of this row (a 2x4 on a 2x4: its studs and tubes)
     position: np.ndarray            # (m, 3) float32, model space mm: middle of these connections
+    way: np.ndarray                 # (m, 3) float32, model space: the way the second part comes off the first, mean of
+                                    # the connections' unit vectors; length 0: none known
     reason: np.ndarray              # (n_parts,) uint8: 0 has data, 1 flexible, 2 no LDraw part, 3 no connection data
 
 
@@ -74,7 +76,7 @@ def label(kind_a, kind_b, connector_a, connector_b):
 
 
 def link_rows(owner, start, axis, length, connector, kind, fits):
-    """All connection points of a model in LDU model space -> (pairs, kind, count, position in LDU)"""
+    """All connection points of a model in LDU model space -> (pairs, kind, count, position, way), both in LDU"""
     steps = np.maximum(1, (length // SAMPLE_STEP).astype(np.int64) + 1)
     of = np.repeat(np.arange(len(owner)), steps + 1)
     at = np.arange(len(of)) - np.repeat(np.cumsum(steps + 1) - (steps + 1), steps + 1)
@@ -111,10 +113,16 @@ def link_rows(owner, start, axis, length, connector, kind, fits):
     a, b = np.minimum(owner[i], owner[j]), np.maximum(owner[i], owner[j])
     rows, row, count = np.unique(np.stack([a, b, named[back[ok]]], 1) if ok.any() else np.empty((0, 3), np.int64),
                                  axis=0, return_inverse=True, return_counts=True)
-    position = np.zeros((len(rows), 3))
+    # a male point's axis leads out of its part, so along it the other part comes off
+    first, second = np.where(owner[i] == a, i, j), np.where(owner[i] == a, j, i)
+    male = np.array([c[1] == "M" for c in connector], bool)
+    off = np.where(male[first][:, None], axis[first], -axis[second])
+    position, way = np.zeros((len(rows), 3)), np.zeros((len(rows), 3))
     np.add.at(position, row.reshape(-1), middle)
+    np.add.at(way, row.reshape(-1), off)
+    many = np.maximum(count, 1)[:, None]
     return (rows[:, :2].astype(np.int32), rows[:, 2].astype(np.uint8), count.astype(np.uint16),
-            (position / np.maximum(count, 1)[:, None]).astype(np.float32))
+            (position / many).astype(np.float32), (way / many).astype(np.float32))
 
 
 def placed_points(scene, parts, table):
@@ -157,13 +165,18 @@ def _placements(scene, parts):
 
 def build(scene, parts, table, fits):
     """The net of a .zmbx scene (zmbx.read_scene), with the measured list (mb_to_ldraw.read_list) and the point table"""
-    (owner, start, axis, length, connector, kind), reason = placed_points(scene, parts, table)
-    n = len(scene["parts"])
-    if not len(owner):
+    segments, reason = placed_points(scene, parts, table)
+    return linked(len(scene["parts"]), segments, reason, fits)
+
+
+def linked(n, segments, reason, fits):
+    """The net in model space of n parts, from all their connection points in LDU (placed_points)"""
+    if not len(segments[0]):
         return Net(n, np.empty((0, 2), np.int32), np.empty(0, np.uint8), np.empty(0, np.uint16),
-                   np.empty((0, 3), np.float32), reason)
-    pairs, kinds, count, position = link_rows(owner, start, axis, length, connector, kind, fits)
-    return Net(n, pairs, kinds, count, (position * LDU_TO_MM).astype(np.float32), reason)
+                   np.empty((0, 3), np.float32), np.empty((0, 3), np.float32), reason)
+    pairs, kinds, count, position, way = link_rows(*segments, fits)
+    return Net(n, pairs, kinds, count, (position * LDU_TO_MM).astype(np.float32),
+               (way * np.sign(LDU_TO_MM)).astype(np.float32), reason)
 
 
 def components(n_parts, pairs):
@@ -232,15 +245,17 @@ def with_fastened(net, pairs, position):
     return Net(net.n_parts, np.concatenate([net.pairs, pairs]),
                np.concatenate([net.kind, np.full(k, KIND.index("fastened"), np.uint8)]),
                np.concatenate([net.count, np.ones(k, np.uint16)]),
-               np.concatenate([net.position, np.asarray(position, np.float32).reshape(-1, 3)]), net.reason)
+               np.concatenate([net.position, np.asarray(position, np.float32).reshape(-1, 3)]),
+               np.concatenate([net.way, np.zeros((k, 3), np.float32)]), net.reason)
 
 
 def save(net, path):
     with open(path, "wb") as handle:
         np.savez_compressed(handle, n_parts=net.n_parts, pairs=net.pairs, kind=net.kind, count=net.count,
-                            position=net.position, reason=net.reason, kinds=json.dumps(KIND))
+                            position=net.position, way=net.way, reason=net.reason, kinds=json.dumps(KIND))
 
 
 def load(path):
     with np.load(path) as data:
-        return Net(int(data["n_parts"]), *(data[name] for name in ("pairs", "kind", "count", "position", "reason")))
+        return Net(int(data["n_parts"]),
+                   *(data[name] for name in ("pairs", "kind", "count", "position", "way", "reason")))

@@ -63,7 +63,8 @@ def used_net(prepared):
     from ..bbcore import net as N
     net, empty = prepared.net, prepared.empty
     keep = np.ones(len(net.pairs), bool) if empty.breakbricks.auto_fasten else net.kind != FASTENED
-    net = N.Net(net.n_parts, net.pairs[keep], net.kind[keep], net.count[keep], net.position[keep], net.reason)
+    net = N.Net(net.n_parts, net.pairs[keep], net.kind[keep], net.count[keep], net.position[keep],
+                net.way[keep], net.reason)
     by_hand, _ = overrides(empty)
     if by_hand:
         pairs = np.array(by_hand, np.int32)
