@@ -61,6 +61,10 @@ class BreakbricksModel(bpy.types.PropertyGroup):
     hold_n: FloatProperty(
         name="Holds up to", default=10.0, min=0, soft_max=100, precision=1,
         description="Parts that stand give way when they are pressed harder than this (newtons). 0: they never do")
+    impact: FloatProperty(
+        name="Breaks on impact", default=50.0, min=0.0, max=100.0, precision=0, subtype="PERCENTAGE",
+        description="How easily falling chunks break again when they land or are hit. 0: never. The same setting "
+                    "breaks a small and a large model about alike")
     substeps: IntProperty(name="Quality", default=40, min=10, max=200, soft_max=120,
                           description="Calculation steps per frame: more for fast hits and tall piles")
     scale_feel: FloatProperty(name="Scale feel", default=1.0, min=0.1, max=1000, soft_max=100,

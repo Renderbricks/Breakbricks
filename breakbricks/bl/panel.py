@@ -156,6 +156,7 @@ def _simulate(box, context, empty, settings):
     column.prop(settings, "scale_feel")
     column.prop(settings, "friction")
     column.prop(settings, "hold_n")
+    column.prop(settings, "impact", slider=True)
     box.operator("breakbricks.simulate", icon="PLAY")
 
 

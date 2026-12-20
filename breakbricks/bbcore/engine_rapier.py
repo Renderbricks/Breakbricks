@@ -319,7 +319,7 @@ class RapierEngine:
         return out
 
     def loads(self, knocks):
-        rows, seats = [], []                                # a row per point: number of the knock, normal, impulse, place
+        rows, seats = [], []                                # per point: number of the knock, normal, impulse, place
         for number, (_, _, (pair, first, seat)) in enumerate(knocks):
             seats.append(_AT_HOME if seat is None else seat)
             for manifold in pair.manifolds:

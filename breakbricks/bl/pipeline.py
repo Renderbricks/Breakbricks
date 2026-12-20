@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from ..bbcore import bonds, chunks, fragments, groups, schedule, simulate
+from ..bbcore import bonds, chunks, fragments, groups, load, schedule, simulate
 from ..bbcore.constants import FROM_START, HOLD, KIND, NEVER, RELEASE, EngineSettings
 from . import bake
 from .sample import SLAB_MM
@@ -131,6 +131,15 @@ def job(context, prepared, sampled, first, last):
     return simulate.Setup(first, last, scene.render.fps / scene.render.fps_base, settings.substeps,
                           settings.scale_feel ** -0.5, np.array([0.0, 0.0, -9810.0]), settings.friction, rest, pieces,
                           studs, s.nested, s.colour, s.cover, rest, s.mass, colliders, sampled.driven)
+
+
+def impact(prepared, net):
+    """(load.Joints in sim space, what a stud holds on impact in N) for the slider; (None, 0.0) where nothing breaks"""
+    share = prepared.empty.breakbricks.impact / 100
+    if share <= 0 or not len(net.pairs):
+        return None, 0.0
+    joints = load.joints_of(net, prepared.shapes)
+    return load.turned(joints, prepared.to_sim), load.hold(share, load.standard_knock(joints))
 
 
 def engine_settings():

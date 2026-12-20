@@ -246,6 +246,7 @@ def apply_repair(prepared):
 def _write_then(then, poses, raw):
     report = yield from write(then, poses, raw.frame_start)
     then.empty.breakbricks.result = (f"{report.written} parts move, {len(raw.yielded)} gave way under pressure, "
+                                     f"{raw.on_impact.sum()} connections opened on impact, "
                                      f"{len(report.locked)} locked")
     return report
 

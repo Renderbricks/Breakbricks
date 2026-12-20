@@ -182,7 +182,7 @@ def test_obstacles_become_slab_hull_or_mesh(case):
 
 def test_simulate_writes_raw_and_keys(case):
     ball(case)
-    case.settings.hold_n = 0                                            # nothing gives way
+    case.settings.hold_n = case.settings.impact = 0                     # nothing gives way
     assert bpy.ops.breakbricks.simulate() == {"FINISHED"}
     raw = simulate.load_raw(os.path.join(case.files, "raw.npz"))
     poses = raw.poses
@@ -204,6 +204,38 @@ def test_under_pressure_connections_open_earlier_never_later(case):
     known = planned_at <= last
     assert (raw.opened_at[known] <= np.maximum(planned_at[known], 1)).all() and (raw.opened_at < NEVER).sum() > known.sum()
     assert f"{len(raw.yielded)} gave way" in case.settings.result and len(raw.yielded) > 0
+
+
+def test_the_impact_slider_becomes_a_hold(case):
+    """A fall from the model's own length is the measure; 50 % holds 1.41 times what that asks"""
+    assert case.settings.impact == 50
+    prepared, sampled, net, *_ = planned(case)
+    setup, breaks = pipeline.job(bpy.context, prepared, sampled, 1, 100), breaks_of(case)
+    joints, hold = pipeline.impact(prepared, net)
+    assert hold == pytest.approx(8 / 32 ** 0.5 * 2.849, rel=0.02)       # run 261220_impact_load
+    assert (joints.pairs == breaks.pairs).all()
+    assert np.allclose(joints.centre, setup.rest[:, :3], atol=1e-3)     # the same space as the simulation
+    stud = joints.kind == 0
+    step = joints.centre[joints.pairs[stud, 1]] - joints.centre[joints.pairs[stud, 0]]
+    assert ((step * joints.way[stud]).sum(1) > 0).mean() > 0.95
+    case.settings.impact = 0
+    assert pipeline.impact(prepared, net) == (None, 0.0)
+
+
+def test_chunks_break_on_impact_but_not_what_holds(case):
+    ball(case)
+    case.settings.impact = 100
+    assert bpy.ops.breakbricks.simulate() == {"FINISHED"}
+    raw = simulate.load_raw(os.path.join(case.files, "raw.npz"))
+    assert raw.on_impact.sum() > 5 and f"{raw.on_impact.sum()} connections opened on impact" in case.settings.result
+    net = scene.load(case.empty).net
+    inside = np.unique(net.pairs[raw.on_impact])
+    case.activate(*[case.parts[n] for n in inside])
+    assert bpy.ops.breakbricks.group_from_selection() == {"FINISHED"}
+    case.settings.groups[0].behaviour = "HOLD"
+    assert bpy.ops.breakbricks.simulate() == {"FINISHED"}
+    raw = simulate.load_raw(os.path.join(case.files, "raw.npz"))
+    assert not raw.on_impact[np.isin(net.pairs, inside).all(1)].any()
 
 
 def test_cancel_leaves_everything_as_it_was(case):

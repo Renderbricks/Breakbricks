@@ -1,6 +1,7 @@
 """Preview, Simulate, repair and what checks them. Every operator here works on the active model."""
 import json
 import os
+from dataclasses import replace
 
 import bpy
 import numpy as np
@@ -32,14 +33,14 @@ class NeedsModel:
 
 
 def planned(context):
-    """Generator that returns everything up to the plan: (prepared, sampled, plan, breaks, first, last)"""
+    """Generator that returns everything up to the plan: (prepared, sampled, net, plan, breaks, first, last)"""
     prepared = scene.load(scene.active_model(context))
     first, last = context.scene.frame_start, context.scene.frame_end
     if last <= first:
         raise job.UserError("The scene's frame range is empty")
     sampled = yield from sample.sample(context, prepared, first, last)
     yield "Planning the breaks", 0, 1
-    _net, frames, held, _until, plan, breaks = pipeline.plan(context, prepared, sampled, first, last)
+    net, frames, held, _until, plan, breaks = pipeline.plan(context, prepared, sampled, first, last)
     opens = (frames != NEVER) & (frames <= last)
     real = np.maximum(frames[opens], first)
     _, several = pipeline.group_of(context, prepared)
@@ -51,7 +52,7 @@ def planned(context):
         "several": int(several.sum()), "falls": int(plan.dynamic[0].sum())})
     np.savez_compressed(os.path.join(prepared.folder, "plan.npz"), frames=plan.frames, labels=plan.labels,
                         dynamic=plan.dynamic)
-    return prepared, sampled, plan, breaks, first, last
+    return prepared, sampled, net, plan, breaks, first, last
 
 
 class BREAKBRICKS_OT_preview(NeedsModel, job.JobOperator, bpy.types.Operator):
@@ -74,10 +75,12 @@ class BREAKBRICKS_OT_simulate(NeedsModel, job.JobOperator, bpy.types.Operator):
     title = "Simulate"
 
     def work(self, context):
-        prepared, sampled, plan, breaks, first, last = yield from planned(context)
+        prepared, sampled, net, plan, breaks, first, last = yield from planned(context)
         if not plan.dynamic.any():
             raise job.UserError("Nothing is released: no control object touches a connection, and every part is held")
-        setup = pipeline.job(context, prepared, sampled, first, last)
+        joints, impact_n = pipeline.impact(prepared, net)
+        setup = replace(pipeline.job(context, prepared, sampled, first, last), joints=joints)
+        breaks = replace(breaks, impact_n=impact_n)
         simulate.save_job(os.path.join(prepared.folder, "new_job.npz"), setup, breaks, pipeline.engine_settings())
         yield from job.child("simulate", ["new_job.npz", "new.npz"], prepared.folder)
         job.State.no_return = True

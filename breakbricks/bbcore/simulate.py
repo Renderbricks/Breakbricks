@@ -14,7 +14,6 @@ from .bonds import Bonds, Breaks
 from .chunks import Plan
 from .constants import FORMAT, EngineSettings
 
-
 PRESSED_STEPS = 10          # how often per frame the force on standing parts is looked at, at most
 LEAST = 0.25                # share of the force they hold below which a contact does not count
 

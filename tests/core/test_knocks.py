@@ -17,7 +17,8 @@ def engine_with(places, labels, mass=2.2, turn=(1.0, 0, 0, 0), floor=True, studs
     from bbcore.engine_rapier import RapierEngine
     engine = RapierEngine(EngineSettings(can_sleep=False), np.array([0, 0, -9810.0]), 1 / 960, 0.5)
     for part, at in enumerate(places):
-        engine.add_part(part, [T.CORNERS * T.BRICK], np.array(studs).reshape(-1, 6), mass, np.array([*at, *turn], float))
+        engine.add_part(part, [T.CORNERS * T.BRICK], np.array(studs).reshape(-1, 6), mass,
+                        np.array([*at, *turn], float))
     if floor:
         engine.add_collider(0, T.FLOOR.shape, T.FLOOR.poses[0], False)
     engine.listen(0.001)
