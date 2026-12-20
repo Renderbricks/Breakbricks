@@ -1,8 +1,8 @@
 # Architecture
 
 Everything turns around the **break net**: which part hangs on which, where, and the frame at which each connection
-opens. Control objects, collection rules and hand edits only write break frames; during the simulation pressure can open
-more. What still hangs together is simulated as one rigid body; the result is repaired on plain pose arrays and written as
+opens. Control objects, collection rules and hand edits only write break frames; during the simulation pressure and knocks
+can open more. What still hangs together is simulated as one rigid body; the result is repaired on plain pose arrays and written as
 keyframes onto the original parts.
 
 | Folder | Holds |
@@ -38,9 +38,9 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
 - **Plan** (`bl/sample.py`, `bl/pipeline.py`, `bbcore/schedule.py`, `fragments.py`, `groups.py`, `chunks.py`): which parts
   the control objects run into and which fragment leaves with them, where controls without *Push* touch connections, what
   the collections and the hand layer say about it.
-- **Simulate** (`bbcore/simulate.py`, `bonds.py`, `engine_rapier.py`): one body per chunk; when a connection opens, the
+- **Simulate** (`bbcore/simulate.py`, `bonds.py`, `impact.py`, `load.py`, `engine_rapier.py`): one body per chunk; when a connection opens, the
   chunk is split and its children keep the motion they had at their own centre. `Bonds` holds which connections are open
-  and records every break.
+  and records every break. After every step `Impact.look` reads the knocks and opens what they ask too much of.
 - **Repair** (`bbcore/repair.py`, `flicker.py`): on plain pose arrays. Flicker is smoothed, standing parts are pinned, rest
   is held, the slow slide before it is shortened in time. Every part ends where the simulation ended.
 - **Bake** (`bl/bake.py`): one Action per model with one slot per moving part, keys only while it moves. A fingerprint
@@ -57,6 +57,19 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
 - **Known breaks and breaks that arise.** Hits, touches and hand edits are known before the simulation, and Preview shows
   them; the child process opens them at exactly these frames. On top, a standing part that is pressed harder than *Holds
   up to* twice running lets its unit go (`Bonds.give_way`): otherwise debris is jammed into what cannot move.
+- **Breaking on impact: the load on every connection.** A chunk is one rigid body, so the engine knows nothing about the forces
+  inside it. `load.py` takes the knocks of the last 4 ms, subtracts what merely moves the chunk as a whole and solves the rest
+  as a net of springs in balance (`Solver`, direct, once per chunk). `use()` turns force and moment into newtons per stud; what
+  asks for more than the hold opens. Four milliseconds, not one step, or *Quality* would decide what breaks.
+- **The model is its own measure.** The slider's 60 % is the *standard knock*: what a fall from the model's own length asks of its
+  connections (`load.standards`). Each connection also holds at least three times what the model's own weight asks of it, or
+  models that merely stand would fall apart, because `use()` is a rule of thumb.
+- **At most one regroup per step**, after pressure and knocks were both looked at: it voids the contacts. The parts of a chunk that
+  opened and were not knocked keep the motion from before the step; the knock met only the others.
+- **Most knocks are skipped, without an error.** `use()` is convex and grows in proportion, so the sum of |load| times what a unit load
+  asks (`load.reach`) is an upper bound. Below the hold nothing needs solving.
+- **Rapier leaves old impulses in contact points it did not solve** (a manifold's fifth point and up). Only the points listed in
+  `manifold.data.solver_contacts` count (`RapierEngine.knocks`).
 - **A pushing control has limited strength.** The engine only reports its contacts; the push is one impulse per body and
   step, at most *Push strength* times the body's weight (`RapierEngine._push`). An endlessly strong one presses parts into
   each other, and that trembles. What does not follow is mostly pressed onto what stands below it; after a few steps it is

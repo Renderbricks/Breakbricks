@@ -84,6 +84,23 @@ def test_the_knocks_of_a_landing_stop_the_fall():
     assert sum_ == pytest.approx(4.4e-6 * 9810 * 240 / 960, rel=0.01)   # all the gravity of that time
 
 
+@pytest.mark.parametrize("shape", ["mesh", "hull", "ball"])
+def test_every_kind_of_obstacle_knocks(shape):
+    """A floor from a collider collection counts like the built-in one"""
+    engine = engine_with([[0, 0, 104.8], [0, 0, 114.4]], [0, 0], floor=False)
+    square = np.array([[-500.0, -500, 0], [500, -500, 0], [500, 500, 0], [-500, 500, 0]])
+    made = {"mesh": ("MESH", (square, np.array([[0, 1, 2], [0, 2, 3]]))),
+            "hull": ("HULL", np.concatenate([square, square - [0, 0, 100]])), "ball": ("BALL", np.array([300.0]))}
+    low = -300.0 if shape == "ball" else 0.0
+    engine.add_collider(0, made[shape], np.array([0, 0, low, 1, 0, 0, 0]), False)
+    sum_ = 0.0
+    for _ in range(170):
+        engine.step()
+        sum_ += total(engine)[1][:, 2].sum() / 960
+    left = engine.velocity(0)[0][2]
+    assert sum_ == pytest.approx(4.4e-6 * (9810 * 170 / 960 + left), rel=0.01)
+
+
 @pytest.mark.parametrize("seed", range(5))
 def test_the_knocks_of_a_tumbling_landing_do_too(seed):
     """Rapier solves at most four points of a contact and leaves an old impulse in the fifth: that one must not count"""

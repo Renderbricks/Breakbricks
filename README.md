@@ -4,7 +4,7 @@ Breaks LEGO models in Blender where they are really connected: studs, pins, axle
 of the whole model bursting into loose parts. You decide where and when, and you keep what comes out as ordinary
 keyframes.
 
-**State:** 0.2.0, in development, not released. For models imported from **Mecabricks** (`.zmbx`). Suggested by Crow on
+**State:** 0.3.0, in development, not released. For models imported from **Mecabricks** (`.zmbx`). Suggested by Crow on
 the Renderbricks Discord (12 December 2026).
 
 ## What it does
@@ -14,6 +14,8 @@ the Renderbricks Discord (12 December 2026).
   choose and is pushed away; without *Push* they only open the connections they touch. What still hangs together falls
   as one piece.
 - Parts that stand give way when debris presses too hard on them (*Holds up to*).
+- **Chunks break again** where they land, are hit or hit something, at the connections that the knock really loads
+  (*Breaks on impact*).
 - **Collections** say how groups of parts behave: *Breaks by control*, *Holds*, and *Anchored* for what stands fixed.
 - Every connection can also be set by hand: cut it, open it at a chosen frame, or never.
 - Trembling and slow sliding are taken out **after** the simulation, with sliders, without simulating again.
@@ -40,7 +42,17 @@ Good to know:
   pushed with: lower, and the object passes through heavy chunks.
 - A model prepared with an older version needs **Prepare** once more.
 - *Scale feel* makes the debris fall like something larger than a toy.
-- Pieces do not break again when they hit the ground. That is planned for a later version.
+- *Breaks on impact* measures itself by the model: the same setting breaks a small and a large one about alike. A fall from
+  the model's own length gave, over seven models from 209 to 2,710 parts, so many pieces per 100 parts:
+
+  | 0 % | 20 % | 50 % (default) | 80 % | 100 % |
+  |---|---|---|---|---|
+  | the model stays whole | 2 to 8 | 6 to 15 | 13 to 43 | 18 to 58 |
+
+  A model that stands carries itself at every setting. Connections fastened by touch break like the others, collections that
+  hold never do. How firmly real bricks hold is not in these numbers; they are a rule of thumb.
+- More and smaller second breaks: raise *Fragment size* to about 12, so that larger chunks come off first.
+- Scenes made with 0.2 start at 50 % too; at 0 % they come out as before.
 - The model must not be animated as a whole while it breaks.
 
 ## Install

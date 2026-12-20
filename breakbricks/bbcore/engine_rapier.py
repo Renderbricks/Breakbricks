@@ -219,6 +219,7 @@ class RapierEngine:
     def listen(self, quiet):
         self._ear, self._quiet = R.ChannelEventCollector(), quiet * 1000 * self.s.scale
         self.world.event_handler = self._ear
+        self.world.integration_parameters.contact_clustering = False    # on meshes it keeps the impulses to itself
 
     def regroup(self, labels, dynamic, touched=None):
         if self._nest is None:
