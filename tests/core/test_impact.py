@@ -13,9 +13,9 @@ STUD, FASTENED = KIND.index("stud"), KIND.index("fastened")
 
 
 class Told:
-    """step: [(part, force, torque)] in the part's own frame"""
-    def __init__(self):
-        self.step = []
+    """step: [(part, force, torque)] in the part's own frame; speed: mm/s at which everything met"""
+    def __init__(self, speed=1000.0):
+        self.step, self.speed = [], speed
 
     def knocks(self):
         return [(part, float(np.linalg.norm(force)), (force, torque)) for part, force, torque in self.step]
@@ -23,6 +23,9 @@ class Told:
     def loads(self, knocks):
         told = [knock[2] for knock in knocks]
         return np.array([t[0] for t in told], float), np.array([t[1] for t in told], float)
+
+    def closing(self, knocks):
+        return self.speed
 
 
 def line(counts=(1,), kind=STUD):
@@ -47,8 +50,8 @@ def pull(force, n=2, torque=0.0):
     return [(0, (0, 0, -force), (torque, 0, 0)), (n - 1, (0, 0, force), (-torque, 0, 0))]
 
 
-def play(joints, steps, dt=0.001, firm=False, skip=True, hold=1.0):
-    bonds, engine = bonds_of(joints, firm, hold), Told()
+def play(joints, steps, dt=0.001, firm=False, skip=True, hold=1.0, speed=1000.0):
+    bonds, engine = bonds_of(joints, firm, hold), Told(speed)
     watch = I.Impact(joints, hold, dt, skip)
     labels, dynamic = bonds.groups(1)
     for k, told in enumerate(steps):
@@ -70,7 +73,7 @@ def test_a_lasting_load_opens_when_the_window_is_full():
     assert not play(line(), [pull(0.9)] * 9)[0].open.any()
 
 
-@pytest.mark.parametrize("dt", [0.002, 0.001, 0.0005, 0.00025])
+@pytest.mark.parametrize("dt", [0.013, 1 / 240, 1 / 360, 1 / 384, 0.002, 1 / 960, 0.001, 0.0005, 0.00025])
 def test_quality_does_not_change_what_a_knock_breaks(dt):
     """The same impulse in shorter steps"""
     assert play(line(), [pull(0.0042 / dt)], dt)[0].open.all()
@@ -101,6 +104,46 @@ def test_a_break_takes_the_knock_with_it():
     """What is left does not break from the same knock a step later"""
     bonds, _ = play(line((1, 2)), [pull(8.0, 3), [(1, (0, 0, -0.1), (0, 0, 0)), (2, (0, 0, 0.1), (0, 0, 0))]])
     assert bonds.open.tolist() == [True, False]
+
+
+def test_a_break_leaves_the_knocks_of_other_chunks():
+    """Two chunks of two parts. The second is pulled over two steps, the first breaks in between"""
+    four = line((1, 1, 1))
+    rows = np.array([0, 2])
+    joints = replace(four, pairs=four.pairs[rows], kind=four.kind[rows], count=four.count[rows], at=four.at[rows],
+                     way=four.way[rows])
+    half = [(2, (0, 0, -2.1), (0, 0, 0)), (3, (0, 0, 2.1), (0, 0, 0))]
+    assert play(joints, [half, half])[0].opened_at.tolist() == [NEVER, 11]
+    assert play(joints, [half + pull(8.0), half])[0].opened_at.tolist() == [10, 11]
+
+
+def test_what_lies_still_carries_what_lies_on_it():
+    """No knock, however heavy: it goes on carrying that, and some more, also when something taps it"""
+    joints, engine = line(), Told(speed=0.0)
+    bonds, watch = bonds_of(joints), I.Impact(joints, 1.0, 0.001)
+    state = bonds.groups(1)
+    engine.step = pull(6.0)
+    for k in range(20):
+        assert watch.look(engine, *state, bonds, k) is None
+    engine.speed = 1000.0
+    assert watch.look(engine, *state, bonds, 20) is None
+    engine.step = pull(60.0)
+    assert watch.look(engine, *state, bonds, 21) is not None and bonds.open.all()
+
+
+def test_a_bound_of_exactly_the_hold_is_solved():
+    """The bound is worked out in other steps than the load, so it may come out a hair too low"""
+    joints, hair = line(), 1 + 2e-7
+    quick, watch = play(joints, [pull(0.001)] * 20)
+    net = watch.nets[0]
+    net.far = {part: 0.5 / hair for part in net.far}
+    net.last = None
+    engine = Told()
+    engine.step = pull(watch.window)
+    watch.ring = []
+    solved = watch.solved
+    watch.look(engine, *quick.groups(1), quick, 30)
+    assert watch.solved == solved + 1
 
 
 def test_touched_names_the_parts_that_were_knocked():

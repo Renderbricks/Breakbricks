@@ -1,4 +1,5 @@
 """Rapier behind the engine interface (engine.py), and two geometry questions it answers fast."""
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -138,13 +139,16 @@ class RapierEngine:
         self._owner = {}                            # part -> number
         self._next = 0
         self._led = {}                              # key -> handle
+        self._moved = []                            # handles of what is led on in the next step
         self._pushers = {}                          # key -> Pusher
         self._spin = {}                             # handle of a moving body -> squared radius of its inertia
         self._force = None                          # what pressed() found last
         self._ear = None                            # collects the knocks; None: nobody listens
         self._seats = {}                            # collider -> (its part, its own pose in the part; None: the same)
         self._chunked = []                          # per part: it moves together with others
-        self._before = {}                           # number of a body -> its motion before the last step
+        self._before = {}                           # handle of a body awake -> its motion before the last step; a led
+        # body that moves: None
+        self._wide = {}                             # handle of a moving body -> its farthest corner from its middle
         self._past, self._braked = [], set()        # the last frames (poses, owners); numbers of bodies that rock
         self._gather()
 
@@ -209,11 +213,14 @@ class RapierEngine:
 
     def move_collider(self, key, pose):
         self.world.rigid_bodies[self._led[key]].set_next_kinematic_position(self._place(pose))
+        self._moved.append(self._led[key])
         if key in self._pushers:
             self._pushers[key].next = pose
 
     def move_part(self, part, pose):
-        self.world.rigid_bodies[self._bodies[self._owner[part]][0]].set_next_kinematic_position(self._place(pose))
+        handle = self._bodies[self._owner[part]][0]
+        self.world.rigid_bodies[handle].set_next_kinematic_position(self._place(pose))
+        self._moved.append(handle)
         self._pose[part] = pose
 
     def listen(self, quiet):
@@ -241,14 +248,15 @@ class RapierEngine:
             moved = was is not None and old[was][2] == _MOVES
             if kind == _MOVES and moved and was not in motion:
                 motion[was] = self._motion(old[was][0])
-            flies = touched is not None and was in self._before and not touched[parts].any()
-            self._add(parts, kind, None if not moved else self._before[was] if flies else motion.get(was))
+            flies = moved and touched is not None and not touched[parts].any()
+            self._add(parts, kind, self._earlier(old[was][0]) if flies else motion.get(was) if moved else None)
         for number in old.keys() - kept:
             if self._ear is not None:
                 for handle in self.world.rigid_bodies[old[number][0]].colliders:
                     self._seats.pop(handle, None)
             self.world.remove_body(old[number][0])
             self._spin.pop(old[number][0], None)
+            self._wide.pop(old[number][0], None)
         self._owner = {part: number for number, body in self._bodies.items() for part in body[1]}
         self._force = None
         self._gather()
@@ -258,9 +266,11 @@ class RapierEngine:
             self._push(pusher)
         if self._ear is not None:
             self._ear.clear()
-            self._before = {number: self._motion(handle) for number, (handle, parts, kind, _) in self._bodies.items()
-                            if kind == _MOVES and len(parts) > 1
-                            and not self.world.rigid_bodies[handle].is_sleeping}
+            self._before, self._moved, bodies = dict.fromkeys(self._moved), [], self.world.rigid_bodies
+            for handle in self._handles:
+                body = bodies[handle]
+                if not body.is_sleeping:
+                    self._before[handle] = body.linvel, body.angvel, body.center_of_mass
         self.world.step()
 
     def part_poses(self):
@@ -305,6 +315,7 @@ class RapierEngine:
 
     def knocks(self):
         out, seats, chunked, pair_of = [], self._seats, self._chunked, self.world.narrow_phase.contact_pair
+        colliders = self.world.colliders
         newton = 1 / (1000 * self.s.scale)
         for event in self._ear.drain_contact_force_events():
             one, two = event.collider1, event.collider2
@@ -313,15 +324,28 @@ class RapierEngine:
             if hit_a or hit_b:
                 force, pair = event.total_force_magnitude * newton, pair_of(one, two)
                 first = pair.collider1 == one
+                speed = self._speed(colliders[one].parent) + self._speed(colliders[two].parent)
                 if hit_a:
-                    out.append((a[0], force, (pair, first, a[1])))
+                    out.append((a[0], force, (pair, first, a[1], speed)))
                 if hit_b:
-                    out.append((b[0], force, (pair, not first, b[1])))
+                    out.append((b[0], force, (pair, not first, b[1], speed)))
         return out
+
+    def _speed(self, handle):
+        """mm/s: no point of the body was faster before the last step"""
+        if handle not in self._before:
+            return 0.0                              # it stood or slept
+        if self._before[handle] is None:
+            return math.inf                         # led: a press is slow and means it
+        v, w, _ = self._before[handle]
+        return math.hypot(v.x, v.y, v.z) / self.k + math.hypot(w.x, w.y, w.z) * self._wide[handle]
+
+    def closing(self, knocks):
+        return max((knock[2][3] for knock in knocks), default=0.0)
 
     def loads(self, knocks):
         rows, seats = [], []                                # per point: number of the knock, normal, impulse, place
-        for number, (_, _, (pair, first, seat)) in enumerate(knocks):
+        for number, (_, _, (pair, first, seat, _)) in enumerate(knocks):
             seats.append(_AT_HOME if seat is None else seat)
             for manifold in pair.manifolds:
                 n = manifold.local_n1 if first else manifold.local_n2
@@ -474,6 +498,7 @@ class RapierEngine:
             corners = np.concatenate([P.rotate(at[None, 3:], piece) + at[:3] for p, at in zip(parts, local, strict=True)
                                       for piece in self._corners[p]]) * self.k
             self._spin[handle] = max(float((corners ** 2).sum(1).mean()) / 2, 1e-12)
+            self._wide[handle] = float(np.sqrt((corners ** 2).sum(1).max())) / self.k
         self._bodies[self._next] = handle, parts, kind, local
         self._next += 1
 
@@ -495,6 +520,12 @@ class RapierEngine:
     def _motion(self, handle):
         body = self.world.rigid_bodies[handle]
         return _array(body.linvel), _array(body.angvel), _array(body.center_of_mass)
+
+    def _earlier(self, handle):
+        """The motion before the last step; what is not noted slept"""
+        if handle in self._before:
+            return tuple(_array(v) for v in self._before[handle])
+        return np.zeros(3), np.zeros(3), _array(self.world.rigid_bodies[handle].center_of_mass)
 
     def _gather(self):
         """The moving bodies as flat arrays, so that reading the poses costs one call per body, not per part"""
@@ -520,6 +551,12 @@ class RapierEngine:
             self._pose[self._who] = P.compose(parent[self._of], self._local)
 
     # -- for tests ------------------------------------------------------------------------------------------------
+    def asleep(self, part):
+        return self.world.rigid_bodies[self._bodies[self._owner[part]][0]].is_sleeping
+
+    def wake(self, part):
+        self.world.rigid_bodies[self._bodies[self._owner[part]][0]].wake_up(True)
+
     def body_of(self, part):
         return self._owner[part]
 

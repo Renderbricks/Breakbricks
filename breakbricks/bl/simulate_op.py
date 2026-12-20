@@ -8,7 +8,7 @@ import numpy as np
 
 from ..bbcore import poses as P
 from ..bbcore import simulate
-from ..bbcore.constants import FROM_START, NEVER
+from ..bbcore.constants import NEVER
 from . import bake, job, pipeline, sample, scene
 
 FLOATING_MM = 2.0               # a part that gets this far within a second from rest was not supported

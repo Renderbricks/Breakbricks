@@ -104,11 +104,12 @@ def run(setup, bonds, engine, progress=None):
                 for move, key, path in paths:
                     move(key, path[step])
                 engine.step()
-                # everything is asked of the engine before anything changes: a regroup ends its contacts
-                changed, touched = hold > 0 and step % look == 0 and dynamic.any() and bonds.give_way(
-                    engine.pressed(LEAST * hold), setup.frame_start + k - 1), None
-                if watch is not None and dynamic.any():
-                    touched = watch.look(engine, labels, dynamic, bonds, setup.frame_start + k - 1)
+                # everything is asked of the engine before anything changes: a regroup ends its contacts. The knocks
+                # first: they met the chunks of this step, and what gives way takes chunks apart
+                touched = watch.look(engine, labels, dynamic, bonds, setup.frame_start + k - 1) \
+                    if watch is not None and dynamic.any() else None
+                changed = hold > 0 and step % look == 0 and dynamic.any() and bonds.give_way(
+                    engine.pressed(LEAST * hold), setup.frame_start + k - 1)
                 if changed or touched is not None:
                     labels, dynamic = bonds.groups(setup.frame_start + k - 1)
                     engine.regroup(labels, dynamic, touched)

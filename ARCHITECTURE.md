@@ -60,12 +60,19 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
 - **Breaking on impact: the load on every connection.** A chunk is one rigid body, so the engine knows nothing about the forces
   inside it. `load.py` takes the knocks of the last 4 ms, subtracts what merely moves the chunk as a whole and solves the rest
   as a net of springs in balance (`Solver`, direct, once per chunk). `use()` turns force and moment into newtons per stud; what
-  asks for more than the hold opens. Four milliseconds, not one step, or *Quality* would decide what breaks.
+  asks for more than the hold opens. Four milliseconds, not a number of steps, or *Quality* would decide what breaks: the
+  oldest step of the window only counts as far as they reach.
+- **Where nothing met at speed there was no knock.** Below `STILL` the load is the weight of what lies there, and the rule of
+  thumb in `use()` is too coarse for that. What a chunk carries lying still it goes on carrying, three times over
+  (`Impact._carry`). So models lie and stand at every setting, however they were laid down. An obstacle that moves always
+  knocks: a press is slow.
 - **The model is its own measure.** The slider's 60 % is the *standard knock*: what a fall from the model's own length asks of its
   connections (`load.standards`). Each connection also holds at least three times what the model's own weight asks of it, or
   models that merely stand would fall apart, because `use()` is a rule of thumb.
-- **At most one regroup per step**, after pressure and knocks were both looked at: it voids the contacts. The parts of a chunk that
-  opened and were not knocked keep the motion from before the step; the knock met only the others.
+- **At most one regroup per step**, after knocks and pressure were both looked at, in this order: what gives way under pressure
+  takes chunks apart that the knocks still met whole. A regroup voids the contacts. The parts of a chunk that
+  opened and were not knocked keep the motion from before the step (a chunk that slept: none); the knock met only the others.
+  The knocks of other chunks stay in the window.
 - **Most knocks are skipped, without an error.** `use()` is convex and grows in proportion, so the sum of |load| times what a unit load
   asks (`load.reach`) is an upper bound. Below the hold nothing needs solving.
 - **Rapier leaves old impulses in contact points it did not solve** (a manifold's fifth point and up). Only the points listed in

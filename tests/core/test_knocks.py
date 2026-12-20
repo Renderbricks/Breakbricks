@@ -13,9 +13,9 @@ pytestmark = pytest.mark.engine
 STUD, OTHER = KIND.index("stud"), KIND.index("other")
 
 
-def engine_with(places, labels, mass=2.2, turn=(1.0, 0, 0, 0), floor=True, studs=()):
+def engine_with(places, labels, mass=2.2, turn=(1.0, 0, 0, 0), floor=True, studs=(), sleep=False):
     from bbcore.engine_rapier import RapierEngine
-    engine = RapierEngine(EngineSettings(can_sleep=False), np.array([0, 0, -9810.0]), 1 / 960, 0.5)
+    engine = RapierEngine(EngineSettings(can_sleep=sleep), np.array([0, 0, -9810.0]), 1 / 960, 0.5)
     for part, at in enumerate(places):
         engine.add_part(part, [T.CORNERS * T.BRICK], np.array(studs).reshape(-1, 6), mass,
                         np.array([*at, *turn], float))
@@ -129,6 +129,56 @@ def test_a_piece_that_was_not_knocked_flies_on(touched):
     assert engine.velocity(1)[0][2] == pytest.approx(0 if touched else -1000, abs=1)
 
 
+def test_a_sleeping_piece_that_was_not_knocked_stays():
+    """The knock wakes the chunk in the step that breaks it: before, it lay still"""
+    engine = engine_with([[0, 0, 4.8], [33, 0, 4.8], [-300, 0, 4.9]], [0, 0, 1], sleep=True)
+    for _ in range(3000):
+        engine.step()
+        engine.knocks()
+    assert engine.asleep(0)
+    engine.set_velocity(2, [6000.0, 0, 0], [0, 0, 0])
+    engine.wake(2)
+    for _ in range(400):
+        engine.step()
+        knocks = [knock for knock in engine.knocks() if knock[1] > 5]
+        if knocks:
+            break
+    assert {knock[0] for knock in knocks} == {0} and np.linalg.norm(engine.velocity(1)[0]) > 500
+    engine.regroup(np.array([0, 1, 2]), np.ones(3, bool), np.array([True, False, False]))
+    assert np.linalg.norm(engine.velocity(1)[0]) < 1
+
+
+def test_closing_tells_a_knock_from_a_load():
+    """At most so fast did the two meet: what lies has no speed, what lands has, whoever of the two moves"""
+    engine = engine_with([[0, 0, 4.8], [0, 0, 14.4], [0, 0, 60]], [0, 0, 1])
+    said = []
+    for _ in range(300):
+        engine.step()
+        knocks = engine.knocks()
+        said.append(engine.closing(knocks) if knocks else 0.0)
+    landing = int(np.argmax(said))
+    assert 60 < landing < 110 and said[landing] == pytest.approx(np.sqrt(2 * 9810 * 36), rel=0.1)
+    assert max(said[10:50]) < 5 and max(said[250:]) < 5
+
+
+def test_a_press_is_no_load_at_rest_however_slow_it_is():
+    """An obstacle that moves is meant to do something. Once it stands it is like any other"""
+    engine = engine_with([[0, 0, 4.8], [0, 0, 14.4]], [0, 0])
+    low = np.array([0, 0, 29.4, 1.0, 0, 0, 0])
+    engine.add_collider(1, ("BOX", np.array([30.0, 30, 10])), low, True)
+    for k in range(300):
+        if k <= 150:
+            low[2] = 29.6 - k * 0.005                                   # 5 mm/s: touches at 29.2
+            engine.move_collider(1, low)
+        engine.step()
+        knocks = engine.knocks()
+        if 20 < k < 70:
+            assert engine.closing(knocks) < 5                           # only the floor
+        if k == 150:
+            assert engine.closing(knocks) == np.inf
+    assert engine.closing(knocks) < 5
+
+
 def test_a_pushing_control_is_not_a_knock():
     from bbcore.engine_rapier import RapierEngine
     engine = RapierEngine(EngineSettings(), np.array([0, 0, -9810.0]), 1 / 960, 0.5)
@@ -178,6 +228,34 @@ def test_a_tower_that_lands_on_its_side_breaks_when_it_holds_little():
 
 def test_a_tower_that_lands_upright_only_presses_its_studs_together():
     assert not drop(tower(), 8 / np.sqrt(32))[0].on_impact.any()
+
+
+def test_a_heavy_load_at_rest_breaks_nothing():
+    """A tower that lies on two bricks, with a weight on its middle that asks far more than it holds"""
+    job = T.setup([[-24, 0, 4.8], [24, 0, 4.8], [-16, 0, 14.4], [16, 0, 14.4], [0, 0, 24.0]], frames=24)
+    mass = np.array([50.0, 50, 2, 2, 400])
+    joints = L.Joints(np.array([[2, 3]]), np.array([OTHER], np.uint8), np.array([1.0]), np.array([[0, 0, 14.4]]),
+                      np.zeros((1, 3)), job.rest[:, :3].copy(), mass * 1e-6, np.full(5, 70.0), np.full(5, 18.0))
+    job = replace(job, mass=mass, joints=joints)
+    bonds = Bonds(replace(T.plan_of(job, [[2, 3]], [NEVER]), impact_n=0.05), 1)
+    poses, _ = T.simulate(job, bonds)
+    assert not bonds.open.any() and np.abs(poses[-1, :, :3] - job.rest[:, :3]).max() < 1
+
+
+def test_a_first_knock_in_the_step_a_part_gives_way():
+    """What gives way under pressure opens connections; a chunk that is looked at for the first time in that step was
+    still whole when it was knocked (found by the review of 0.3: a singular matrix ended the run)"""
+    for height in np.arange(53.0, 55.2, 0.2):
+        job = T.setup([[0, 0, height], [33, 0, height], [200, 0, 40], [200, 0, 30.4], [200, 0, 90]], frames=8)
+        mass = np.array([2.2, 2.2, 2.2, 2.2, 400.0])
+        pairs = np.array([[0, 1], [1, 2], [2, 3]])
+        joints = L.Joints(pairs, np.full(3, STUD, np.uint8), np.full(3, 4.0),
+                          np.array([[16.5, 0, height], [100, 0, height], [200, 0, 35]]), np.tile([0, 0, 1.0], (3, 1)),
+                          job.rest[:, :3].copy(), mass * 1e-6, np.full(5, 70.0), np.full(5, 18.4))
+        job = replace(job, mass=mass, joints=joints)
+        breaks = replace(T.plan_of(job, pairs, [NEVER, 1, NEVER], [3]), unit=np.array([0, 1, 1, 3, 4], np.int32),
+                         yields=np.array([False, True, True, False, False]), hold_n=2.0, impact_n=1e3)
+        T.simulate(job, Bonds(breaks, 1))
 
 
 def test_hold_means_hold():

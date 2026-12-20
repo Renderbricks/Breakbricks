@@ -47,9 +47,9 @@ Good to know:
 
   | 0 % | 20 % | 50 % (default) | 80 % | 100 % |
   |---|---|---|---|---|
-  | the model stays whole | 2 to 8 | 6 to 15 | 13 to 43 | 18 to 58 |
+  | the model stays whole | 2 to 9 | 6 to 15 | 13 to 47 | 19 to 58 |
 
-  A model that stands carries itself at every setting. Connections fastened by touch break like the others, collections that
+  A model that stands or lies still carries itself at every setting. Connections fastened by touch break like the others, collections that
   hold never do. How firmly real bricks hold is not in these numbers; they are a rule of thumb.
 - More and smaller second breaks: raise *Fragment size* to about 12, so that larger chunks come off first.
 - Scenes made with 0.2 start at 50 % too; at 0 % they come out as before.

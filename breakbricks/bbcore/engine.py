@@ -24,7 +24,7 @@ class Engine(Protocol):
         at most that many times its weight (BALL, BOX or HULL: a mesh has no inside)"""
 
     def move_collider(self, key: int, pose: np.ndarray) -> None:
-        """Where a moving obstacle is at the end of the next step"""
+        """Where a moving obstacle is at the end of the next step. Only asked for steps in which it moves"""
 
     def move_part(self, part: int, pose: np.ndarray) -> None:
         """The same for a led part"""
@@ -55,3 +55,7 @@ class Engine(Protocol):
     def loads(self, knocks: list) -> tuple[np.ndarray, np.ndarray]:
         """(force (k, 3) N, torque (k, 3) N mm about the part's origin) of knocks, each in its part's own frame.
         Knocks of earlier steps stay valid"""
+
+    def closing(self, knocks: list) -> float:
+        """mm/s, never too small: so fast did the two sides of any of these knocks move towards each other before it.
+        Endless where an obstacle or a led part was on the move"""
