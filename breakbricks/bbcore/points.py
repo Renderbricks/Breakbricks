@@ -36,12 +36,18 @@ def source(path):
     return _read(path)["_source"]
 
 
-def load(path):
-    """{LDraw file name: [PartPoint]}"""
+def load(path, names=None):
+    """{LDraw file name: [PartPoint]}, of these names only if given; a name without points is left out. Many parts have
+    the points of another one (prints, "~Moved to"): the file only names it"""
     data = _read(path)
+    rows_of, same = data["parts"], data.get("same", {})
+    names = [*rows_of, *same] if names is None else set(names)
     connectors = [decode(value) for value in data["connectors"]]
     out = {}
-    for name, rows in data["parts"].items():
+    for name in names:
+        rows = rows_of.get(same.get(name, name))
+        if rows is None:
+            continue
         out[name] = [PartPoint(tuple(row[0:3]), tuple(row[3:6]), row[6], connectors[row[7]], connectors[row[7]][0],
                                connectors[row[7]][1]) for row in rows]
     return out

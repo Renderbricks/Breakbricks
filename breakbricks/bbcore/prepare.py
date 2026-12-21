@@ -78,7 +78,9 @@ def prepare(path, world, ordinal, by_name, report):
     scene = {**scene, "parts": [{**listed[o], "matrix": m.reshape(-1).tolist()}
                                 for o, m in zip(ordinal.tolist(), place.matrix, strict=True)]}
     report.stage("Finding the connections")
-    model = M.read(scene, _vendor.load("mb_to_ldraw").read_list(DATA)[0], T.load(os.path.join(DATA, "points.json.gz")))
+    listed = _vendor.load("mb_to_ldraw").read_list(DATA)[0]
+    table = T.load(os.path.join(DATA, "points.json.gz"), {entry["ldraw"] for entry in listed.values()})
+    model = M.read(scene, listed, table)
     found = N.build(scene, model.parts, model.table, _vendor.load("ldraw_snap").fits)
     whole, shapes, info = _solid(model, found, report)
     return whole, shapes, {**info, "kind": "zmbx", "moved": np.flatnonzero(place.moved).tolist(),
@@ -89,11 +91,16 @@ def prepare(path, world, ordinal, by_name, report):
 def prepare_ldraw(request, report):
     """prepare() for a model of LDraw parts. request: ldraw.Request, there is no file"""
     report.stage("Finding the connections")
-    read = L.read(request, T.load(os.path.join(DATA, "points.json.gz")))
-    found = N.linked(read.model.n, read.model.points, read.model.reason, _vendor.load("ldraw_snap").fits)
+    fits = _vendor.load("ldraw_snap").fits
+    read = L.read(request, T.load(os.path.join(DATA, "points.json.gz"), request.names), fits)
+    found = N.linked(read.model.n, read.model.points, read.model.reason, fits)
+    if not len(found.pairs) and (found.reason == 0).sum() >= L.MANY:
+        raise PrepareError("No part of this model is connected to another one. Breakbricks needs the parts in LDraw's own "
+                           "frame and all in one size, as Renderdraw and ImportLDraw leave them")
     whole, shapes, info = _solid(read.model, found, report)
     return whole, shapes, {**info, "kind": "ldraw", "moved": [], "model_to_world": read.model_to_world.tolist(),
-                           "mm_per_unit": read.mm_per_unit, "ldu_from": read.ldu_from}
+                           "mm_per_unit": read.mm_per_unit, "ldu_from": read.ldu_from,
+                           "stretched": read.stretched, "mirrored": read.mirrored}
 
 
 def _solid(model, found, report):

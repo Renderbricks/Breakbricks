@@ -5,7 +5,7 @@ ref:  mesh in millimetres, objects scaled 0.001, the part file in the property l
 name: mesh in metres, objects not scaled, the part file only in the object's name (as ImportLDraw does it)"""
 import numpy as np
 
-SIZE = {"3001.dat": (80, 24, 40), "3003.dat": (40, 24, 40), "3020.dat": (80, 8, 40)}       # LDU: width, height, depth
+SIZE = {"3001.dat": (80, 24, 40), "3003.dat": (40, 24, 40), "3020.dat": (80, 8, 40), "plate": (960, 8, 960)}       # LDU: width, height, depth
 OTHER = (40, 24, 40)
 STANDS = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)        # LDraw's y down -> Blender's z up
 LDU = 0.0004                                                        # metres
