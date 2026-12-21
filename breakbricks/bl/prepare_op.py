@@ -140,7 +140,7 @@ class BREAKBRICKS_OT_prepare(job.JobOperator, bpy.types.Operator):
     @classmethod
     def allowed(cls, context):
         if scene.active_model(context) is None:
-            cls.poll_message_set("Select a part of a Mecabricks model")
+            cls.poll_message_set(". ".join(scene.why_not(context)))
             return False
         return True
 

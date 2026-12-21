@@ -41,7 +41,8 @@ class BREAKBRICKS_PT_main(bpy.types.Panel):
             self.layout.label(text="Almost done" if State.no_return else "Esc cancels")
         empty = scene.active_model(context)
         if empty is None:
-            self.layout.label(text="Select a part of a Mecabricks model", icon="INFO")
+            for k, line in enumerate(scene.why_not(context)):
+                self.layout.label(text=line, icon="BLANK1" if k else "INFO")
             if sum(ob.type == "EMPTY" and bool(ob.breakbricks.folder) for ob in context.scene.objects) > 1:
                 self.layout.label(text="For an obstacle: a part first, then the obstacle")
             return
@@ -58,7 +59,11 @@ def _model(box, empty, settings):
     box.label(text=f"Model: {empty.name}", icon="OUTLINER_OB_EMPTY")
     if not bpy.data.filepath:
         box.label(text="Save the .blend file first", icon="ERROR")
-    box.prop(settings, "zmbx_path")
+    ldraw = scene.kind_of(empty) == "ldraw"
+    if ldraw:
+        box.label(text="LDraw model: its parts are read from the scene")
+    else:
+        box.prop(settings, "zmbx_path")
     box.operator("breakbricks.prepare")
     if not settings.summary:
         return
@@ -70,7 +75,8 @@ def _model(box, empty, settings):
     if found["loose"]:
         column.label(text=f"{found['loose']} parts without a known connection")
     if found["left_out"]:
-        column.label(text=f"{found['left_out']} objects are not from this file", icon="ERROR")
+        column.label(text=f"{found['left_out']} objects are " + ("no LDraw parts" if ldraw else "not from this file"),
+                     icon="ERROR")
     box.prop(settings, "auto_fasten")
     box.operator("breakbricks.select_loose")
     column = box.column(align=True)

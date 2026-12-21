@@ -5,7 +5,9 @@ import bpy
 import ldraw_fixture
 import numpy as np
 import pytest
-from shot import drain
+from shot import ball, drain, keyed
+from test_bake import channels
+from test_prepare import refused
 
 from breakbricks.bl import bake, scene
 
@@ -57,3 +59,102 @@ def test_every_part_goes_where_it_should_whatever_it_hangs_below(tmp_path, style
     bpy.context.view_layer.update()
     assert all(ob.matrix_basis == basis[ob.name] for ob in prepared.objects)
     assert all(np.allclose(ob.matrix_world, before[ob.name], atol=1e-6) for ob in prepared.objects)
+
+
+class Shot:
+    """What shot.ball needs"""
+    def __init__(self, empty):
+        self.empty, self.settings = empty, empty.breakbricks
+        self.parts = scene.load(empty).objects
+
+    @staticmethod
+    def activate(*objects):
+        for ob in bpy.context.selected_objects:
+            ob.select_set(False)
+        for ob in objects:
+            ob.select_set(True)
+        bpy.context.view_layer.objects.active = objects[0]
+
+    def worlds(self, frame):
+        bpy.context.scene.frame_set(frame)
+        return np.array([ob.matrix_world for ob in self.parts])
+
+
+def broken_wall(style, folder, **how):
+    shot = Shot(prepared_wall(style, folder, **how))
+    ball(shot, radius=0.02)
+    assert bpy.ops.breakbricks.simulate() == {"FINISHED"}
+    assert any(scene.animated(ob) for ob in shot.parts)
+    return shot
+
+
+@STYLES
+def test_a_mirrored_and_a_stretched_part_land_where_the_poses_say(tmp_path, style):
+    empty = prepared_wall(style, tmp_path)
+    prepared = scene.load(empty)
+    size = np.array([np.linalg.det(np.array(ob.matrix_world)[:3, :3]) for ob in prepared.objects])
+    assert (size < 0).sum() == 1
+    poses = np.repeat(bake.rest_pose(prepared, np.float32)[None], 6, 0)
+    poses[2:, :, 2] += 10
+    poses[2:, :, 3:] = np.sqrt(0.5), 0, 0, np.sqrt(0.5)
+    drain(bake.write(prepared, poses, 1))
+    want = bake.world_of(prepared, poses, np.arange(len(size)))
+    bpy.context.scene.frame_set(5)
+    for n, ob in enumerate(prepared.objects):
+        assert np.abs(np.array(ob.matrix_world)[:3, 3] - want[4, n][:3, 3]).max() < 1e-5, ob.name
+        assert np.abs(np.array(ob.matrix_world)[:3, :3] - want[4, n][:3, :3]).max() < 1e-5, ob.name
+
+
+@STYLES
+def test_the_result_moves_along_and_restore_brings_all_back(tmp_path, style):
+    empty = prepared_wall(style, tmp_path)
+    shot = Shot(empty)
+    before = [channels(ob) for ob in shot.parts]
+    ball(shot, radius=0.02)
+    assert bpy.ops.breakbricks.simulate() == {"FINISHED"}
+    assert len([a for a in bpy.data.actions if a.name.startswith("BB ")]) == 1
+    end = shot.worlds(80)
+    empty.location.x += 2
+    assert bpy.ops.breakbricks.apply_repair() == {"FINISHED"}
+    after = shot.worlds(80)
+    assert np.allclose(after[:, 0, 3] - end[:, 0, 3], 2, atol=1e-4) and np.allclose(after[:, 1:], end[:, 1:], atol=1e-4)
+    assert bpy.ops.breakbricks.restore() == {"FINISHED"}
+    assert [channels(ob) for ob in shot.parts] == before
+    assert not [a for a in bpy.data.actions if a.name.startswith("BB ")]
+
+
+@STYLES
+def test_a_copy_gets_its_own_data_and_leaves_the_original_alone(tmp_path, style):
+    shot = broken_wall(style, tmp_path)
+    before = shot.worlds(80)
+    shot.activate(shot.empty, *shot.empty.children_recursive)
+    bpy.ops.object.duplicate()
+    copy = next(ob for ob in bpy.context.selected_objects if ob.type == "EMPTY" and ob.breakbricks.folder)
+    shot.activate(copy)
+    assert copy != shot.empty and scene.active_model(bpy.context) == copy
+    assert "copy" in refused(bpy.ops.breakbricks.simulate)
+    assert bpy.ops.breakbricks.prepare() == {"FINISHED"}
+    copy.location.z += 0.005                            # still in the way of the ball
+    bpy.context.view_layer.update()
+    assert bpy.ops.breakbricks.simulate() == {"FINISHED"}
+    assert (shot.worlds(80) == before).all()
+    assert bpy.ops.breakbricks.restore(hand=True) == {"FINISHED"}
+    assert not any(scene.animated(ob) for ob in copy.children_recursive) and (shot.worlds(80) == before).all()
+
+
+@STYLES
+def test_a_part_of_a_submodel_keyed_by_hand_leads(tmp_path, style):
+    empty = prepared_wall(style, tmp_path, extras=False)
+    shot = Shot(empty)
+    sub = bpy.data.objects["corner.ldr" if style == "ref" else "course.ldr"]
+    ob = next(ob for ob in sub.children if "bb_ordinal" in ob)
+    home = ob.location.copy()
+    keyed(ob, (home, home + type(home)((0.1, 0, 0))),
+          (10, 30))
+    mark = bake.fingerprint(ob)
+    bpy.context.scene.frame_start, bpy.context.scene.frame_end = 1, 60
+    shot.activate(empty)
+    assert bpy.ops.breakbricks.simulate() == {"FINISHED"}
+    assert bake.fingerprint(ob) == mark and "1 locked" in empty.breakbricks.result
+    way = shot.worlds(60)[ob["bb_ordinal"]][:3, 3] - shot.worlds(1)[ob["bb_ordinal"]][:3, 3]
+    assert np.linalg.norm(way) == pytest.approx(0.1, abs=1e-5)
