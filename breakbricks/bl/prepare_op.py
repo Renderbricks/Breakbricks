@@ -1,4 +1,5 @@
 """Prepare: hand the model to bbcore.prepare and number its parts."""
+import hashlib
 import json
 import os
 
@@ -49,16 +50,18 @@ def read_ldraw(empty):
     objects, names, left_out = scene.ldraw_parts(empty)
     if not objects:
         raise job.UserError(f"{empty.name} has no parts of an LDraw import")
-    numbers, meshes, geometry = {}, [], []
+    known, numbers, meshes, geometry = {}, {}, [], []
     for at, (ob, name) in enumerate(zip(objects, names, strict=True)):
-        mesh = ob.data
-        key = name, len(mesh.vertices), len(mesh.polygons), len(mesh.loops)
-        if key not in numbers:
-            numbers[key] = len(meshes)
-            meshes.append(corners_of(mesh))
-            if len(meshes) % 20 == 0:
+        if (ob.data, name) not in known:
+            corners = corners_of(ob.data)
+            key = name, *(hashlib.sha1(values.tobytes()).digest() for values in corners)
+            if key not in numbers:
+                numbers[key] = len(meshes)
+                meshes.append(corners)
+            known[ob.data, name] = numbers[key]
+            if len(known) % 20 == 0:
                 yield "Reading the parts", at, len(objects)
-        geometry.append(numbers[key])
+        geometry.append(known[ob.data, name])
 
     def save(file, world, root):
         ldraw.save_request(file, names, world, root, geometry, meshes)
@@ -119,9 +122,9 @@ def work(context, empty):
     if path is not None:
         settings.zmbx_path = bpy.path.relpath(path) if _same_drive(path) else path
         settings.zmbx_found = json.dumps([settings.zmbx_path, path])
-    same = ("format", "kind", "parts", "with_data", "fastened", "connections", "groups")
-    settings.summary = json.dumps({**{name: info[name] for name in same}, "loose": len(info["loose"]), "moved": len(info["moved"]),
-                                   "left_out": left_out})
+    same = ("format", "kind", "parts", "with_data", "fastened", "connections", "groups", "mm_per_unit")
+    settings.summary = json.dumps({**{name: info[name] for name in same}, "loose": len(info["loose"]),
+                                   "moved": len(info["moved"]), "left_out": left_out})
     settings.preview = settings.result = ""
 
 

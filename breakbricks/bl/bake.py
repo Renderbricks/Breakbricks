@@ -66,6 +66,17 @@ def is_hand(ob):
     return bool(data.drivers or data.nla_tracks) or ob.get(MARK) != fingerprint(ob)
 
 
+def hand_layer(objects):
+    """(n,) bool: which of a model's parts lead the simulation instead of following it. What carries such a part is one
+    too, or it would drag it along"""
+    hand = {ob for ob in objects if is_hand(ob)}
+    for ob in list(hand):
+        while ob.parent is not None:
+            ob = ob.parent
+            hand.add(ob)
+    return np.array([ob in hand for ob in objects], bool)
+
+
 def our_action(empty):
     """The Action of ours that only parts of this model use, or None. A copied model may still share the one of the
     original, so nothing but the use tells whose it is"""
@@ -166,10 +177,10 @@ def write(prepared, poses, first):
     """Generator (job.py) that returns a WriteReport. poses: (frames, n, 7) relative to rest; a part whose poses are
     all its rest pose gets no keys."""
     empty, objects, empty_world = prepared.empty, prepared.objects, prepared.empty_world
-    hand = np.array([is_hand(ob) for ob in objects])
-    kept = [n for n, ob in enumerate(objects) if hand[n] and not ob.get(LOCKED) and MARK in ob]
+    hand, own = hand_layer(objects), np.array([is_hand(ob) for ob in objects])
+    kept = [n for n, ob in enumerate(objects) if own[n] and not ob.get(LOCKED) and MARK in ob]
     State.no_return = True                                          # from here on Esc would leave half a result
-    for n in np.flatnonzero(hand):
+    for n in np.flatnonzero(own):
         objects[n][LOCKED] = True
     clear([ob for n, ob in enumerate(objects) if not hand[n]])
     carrier, way = carriers(prepared)
@@ -267,7 +278,7 @@ def record(then, raw):
     box = np.array([[[*corner, 1.0] for corner in ob.bound_box] for ob in then.objects])        # its own, not the model's
     corners = np.einsum("pij,pcj->pci", to_sim @ then.rest_world, box)[..., :3] - rest_pose(then, float)[:, None, :3]
     labels, dynamic = chunks.per_frame(raw.plan, raw.frame_start, len(raw.poses))
-    return flicker.Record(labels, dynamic, corners, np.array([is_hand(ob) for ob in then.objects]))
+    return flicker.Record(labels, dynamic, corners, hand_layer(then.objects))
 
 
 def apply_repair(prepared):
@@ -289,7 +300,8 @@ def _write_then(then, poses, raw):
 
 def restore(empty, hand=False):
     """Original transforms back, our keys gone; parts of the hand layer only if hand is set. Returns how many"""
-    parts = [ob for ob in scene.below(empty) if scene.ORDINAL in ob and (hand or not is_hand(ob))]
+    parts = [ob for ob in scene.below(empty) if scene.ORDINAL in ob]
+    parts = [ob for ob, keep in zip(parts, hand_layer(parts), strict=True) if hand or not keep]
     touched = [ob for ob in parts if scene.REST in ob or scene.animated(ob)]
     for ob in touched:
         if scene.REST not in ob and scene.animated(ob):

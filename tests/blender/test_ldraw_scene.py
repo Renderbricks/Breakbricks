@@ -147,3 +147,73 @@ def test_why_not_names_the_reason(tmp_path):
     active(new("Lamp"))
     assert scene.why_not(bpy.context) == [general]
     assert general in (refused(bpy.ops.breakbricks.prepare) or "")
+
+
+# -- found by the review of the branch ------------------------------------------------------------------------------
+@STYLES
+def test_a_new_control_object_reaches_50_mm_whatever_scale_the_empty_has(tmp_path, style):
+    empty = prepared_wall(style, tmp_path)
+    active(empty)
+    assert bpy.ops.breakbricks.control_add() == {"FINISHED"}
+    assert bpy.context.active_object.empty_display_size == pytest.approx(0.05, rel=1e-3)
+
+
+@STYLES
+def test_what_shares_an_empty_with_a_prepared_model_is_no_part_of_it(tmp_path, style):
+    empty = prepared_wall(style, tmp_path)
+    everything = new("Set")
+    empty.parent = everything
+    home = bpy.data.collections.new("Table")
+    bpy.context.scene.collection.children.link(home)
+    table = bpy.data.objects.new("Table", bpy.data.meshes.new("Table"))
+    home.objects.link(table)
+    table.parent = everything
+    second = new("second.ldr", None, everything)
+    guest = new("00001_3001.dat", scene.load(empty).objects[0].data, new("inner.ldr", None, second))
+    bpy.context.view_layer.update()
+    for ob in (everything, table):
+        active(ob)
+        assert scene.model_of(ob) is None and scene.active_model(bpy.context) == empty
+    assert bpy.ops.breakbricks.collider_add() == {"FINISHED"}
+    assert scene.model_of(guest) == scene.model_of(second) == second
+
+
+def test_an_unevenly_scaled_model_is_refused(tmp_path):
+    empty = ldraw_fixture.build("ref", str(tmp_path), extras=False)
+    empty.scale = 1, 1, 1.2
+    bpy.context.view_layer.update()
+    active(empty)
+    assert "same on all three axes" in (refused(bpy.ops.breakbricks.prepare) or "")
+
+
+def test_a_turned_part_is_noticed_also_when_the_parts_are_scaled(tmp_path):
+    empty = prepared_wall("ref", tmp_path, extras=False)
+    ob = scene.load(empty).objects[3]
+    assert max(ob.scale) < 0.01
+    ob.matrix_basis = ob.matrix_basis @ Matrix.Rotation(np.pi, 4, "Y")
+    bpy.context.view_layer.update()
+    assert "1 parts were moved since Prepare" in refused(bpy.ops.breakbricks.preview)
+
+
+def test_studs_as_objects_are_no_parts(tmp_path):
+    """ImportLDraw's option Instance Studs"""
+    empty = ldraw_fixture.build("name", str(tmp_path), extras=False)
+    objects, _, _ = scene.ldraw_parts(empty)
+    for number, name in enumerate(("stud.dat", "stud2a.dat", "stud-logo4.dat")):
+        assert scene.model_of(new(f"0001{number}_{name}", objects[0].data, objects[0])) == empty
+    bpy.context.view_layer.update()
+    assert (len(scene.ldraw_parts(empty)[0]), scene.ldraw_parts(empty)[2]) == (len(objects), 0)
+
+
+def test_a_mesh_changed_by_hand_is_not_taken_for_its_twin(tmp_path):
+    empty = ldraw_fixture.build("name", str(tmp_path), extras=False)
+    ob = next(ob for ob in empty.children_recursive if ob.type == "MESH")
+    other = bpy.data.objects["00002_3001.dat"]
+    assert other.data == ob.data
+    other.data = ob.data.copy()                             # the same numbers of corners, another form
+    other.data.transform(Matrix.Diagonal((1, 1.5, 1, 1)))
+    active(empty)
+    assert bpy.ops.breakbricks.prepare() == {"FINISHED"}
+    p = scene.load(empty)
+    tall = [np.ptp(np.concatenate(p.shapes.pieces(n)), axis=0)[1] for n in (ob["bb_ordinal"], other["bb_ordinal"])]
+    assert tall[1] > 1.3 * tall[0]

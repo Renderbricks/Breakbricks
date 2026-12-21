@@ -59,7 +59,7 @@ def sample(context, prepared, first, last):
     to_sim = np.diag([prepared.mm, prepared.mm, prepared.mm, 1.0])
     out, shapes = Sampled(), {}
     control, block = (on(found, out.notes) for found in (controls(empty), obstacles(empty, scene)))
-    hand = {n: ob for n, ob in enumerate(prepared.objects) if bake.is_hand(ob)}
+    hand = {int(n): prepared.objects[n] for n in np.flatnonzero(bake.hand_layer(prepared.objects))}
     off = [ob.name for ob in hand.values() if switched_off(ob) and model_scene.animated(ob)]
     if off:
         raise UserError(f"{off[0]} is moved by hand but disabled in viewports: its motion cannot be read")

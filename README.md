@@ -42,9 +42,14 @@ LDraw models:
 - Tested with **Renderdraw** (Renderbricks) and **ImportLDraw** by Toby Nelson. Another importer works too if every part
   is an object of its own, named after its part file (`3001.dat`), and all parts hang below one Empty.
 - Submodels may lie in Empties of their own; the topmost Empty is the model.
+- Tell it nothing about the size: Breakbricks reads it from how the parts sit on each other. Only a handful of parts in
+  another than the real size can be misread.
 - What is no LDraw part is left out and counted in the panel. Parts the LDCad Shadow Library does not describe are held
   by what they touch.
-- Not possible: models made of Geometry Nodes instances, and submodels that are animated. Modifiers that change the form
+- A part that is locked or keyed by hand and hangs below another part (ImportLDraw joins minifigures so) keeps that one
+  in place too.
+- Not possible: models made of Geometry Nodes instances, models and submodels that are stretched on one axis, and
+  submodels that are animated. Modifiers that change the form
   of a part are not seen.
 - **Prepare** takes about two minutes for a house of 2,000 parts, once.
 

@@ -90,6 +90,10 @@ def prepare(path, world, ordinal, by_name, report):
 
 def prepare_ldraw(request, report):
     """prepare() for a model of LDraw parts. request: ldraw.Request, there is no file"""
+    size = np.linalg.norm(request.root[:3, :3], axis=0)
+    square = request.root[:3, :3] / np.maximum(size, 1e-12)
+    if size.min() < 1e-9 or np.ptp(size) > 1e-3 * size.max() or np.abs(square.T @ square - np.eye(3)).max() > 1e-3:
+        raise PrepareError("The model's scale must be the same on all three axes")
     report.stage("Finding the connections")
     fits = _vendor.load("ldraw_snap").fits
     read = L.read(request, T.load(os.path.join(DATA, "points.json.gz"), request.names), fits)

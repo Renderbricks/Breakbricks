@@ -158,3 +158,36 @@ def test_a_part_of_a_submodel_keyed_by_hand_leads(tmp_path, style):
     assert bake.fingerprint(ob) == mark and "1 locked" in empty.breakbricks.result
     way = shot.worlds(60)[ob["bb_ordinal"]][:3, 3] - shot.worlds(1)[ob["bb_ordinal"]][:3, 3]
     assert np.linalg.norm(way) == pytest.approx(0.1, abs=1e-5)
+
+
+# -- found by the review of the branch ------------------------------------------------------------------------------
+def test_a_locked_part_stays_where_it_is_although_it_hangs_below_another(tmp_path):
+    empty = prepared_wall("name", tmp_path, extras=False, joined=True)
+    shot = Shot(empty)
+    child = next(ob for ob in shot.parts if "bb_ordinal" in ob.parent)
+    carrier, before = child.parent, shot.worlds(1)
+    ball(shot, radius=0.03)
+    shot.activate(child)
+    assert bpy.ops.breakbricks.lock() == {"FINISHED"}
+    shot.activate(empty)
+    empty.breakbricks.anchor_mode = "NONE"                  # so that the carrier would fall
+    assert bpy.ops.breakbricks.simulate() == {"FINISHED"}
+    n = child["bb_ordinal"]
+    assert not scene.animated(carrier) and bake.LOCKED not in carrier
+    assert all(np.allclose(shot.worlds(frame)[n], before[n], atol=1e-6) for frame in (20, 50, 100))
+    shot.activate(child)
+    bpy.ops.breakbricks.unlock()
+    shot.activate(empty)
+    assert bpy.ops.breakbricks.simulate() == {"FINISHED"} and scene.animated(carrier) and scene.animated(child)
+
+
+def test_a_carrier_animated_by_hand_does_not_make_its_parts_look_moved(tmp_path):
+    empty = prepared_wall("name", tmp_path, extras=False, joined=True)
+    shot = Shot(empty)
+    child = next(ob for ob in shot.parts if "bb_ordinal" in ob.parent)
+    rest = scene.load(empty).rest_world
+    home = child.parent.location.copy()
+    keyed(child.parent, (home, home + type(home)((0.2, 0, 0))), (5, 25))
+    for frame in (1, 30):
+        bpy.context.scene.frame_set(frame)
+        assert np.allclose(scene.load(empty).rest_world, rest, atol=1e-6)

@@ -133,3 +133,24 @@ def test_what_is_flat_gets_a_box():
     flat = np.array([[0, 0, 0], [8, 0, 0], [8, 0, 8], [0, 0, 8]], float)
     body, vertices, triangles = ldraw.body_of(flat, np.array([[0, 1, 2], [0, 2, 3]]), [])
     assert np.allclose(np.ptp(body, axis=0), [8, ldraw.THIN, 8]) and len(triangles) == 12 and len(vertices) == 8
+
+
+def test_a_model_scaled_unevenly_is_refused(tmp_path):
+    given = wall.request("name", TABLE, extras=False)
+    uneven = np.diag([1, 1, 1.2, 1])
+    given["world"], given["root"] = uneven @ given["world"], uneven @ given["root"]
+    path = str(tmp_path / "request.npz")
+    ldraw.save_request(path, **given)
+    with pytest.raises(prepare.PrepareError, match="same on all three axes"):
+        prepare.prepare_ldraw(ldraw.load_request(path), None)
+
+
+@STYLES
+@pytest.mark.parametrize("scale", [0.1, 1, 10])
+@pytest.mark.parametrize("only", [
+    [("3003.dat", wall.at(0, 0), ()), ("3003.dat", wall.at(0, -24), ())],
+    [("3001.dat", wall.at(0, 0), ()), ("3020.dat", wall.at(20, -8), ())],
+    [("3001.dat", wall.at(0, 0), ()), ("3001.dat", wall.at(40, -24), ()), ("3003.dat", wall.at(-20, -24), ())]])
+def test_two_or_three_parts_are_enough_to_tell_the_size(tmp_path, style, scale, only):
+    found, linked = read(tmp_path, style, scale=scale, only=only)
+    assert found.mm_per_unit == pytest.approx(1000 / scale, rel=0.01) and len(linked.pairs) == len(only) - 1

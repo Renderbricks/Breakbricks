@@ -54,11 +54,13 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
 - **How large an LDraw unit is, the model says itself.** Importers scale differently, and Prepare needs the size to a
   hundredth of a millimetre. Two first guesses (the meshes against their points, and the real size) are tried on the
   distances of parts that could be connected; the one more connections agree with wins and is then exact (`ldraw._ldu`).
-  Too few connections: the guess from the meshes, then the real size. `model.json` says which it was (`ldu_from`).
-- **The topmost Empty is an LDraw model**, unless one below it was prepared. LDraw importers mark none, and submodels are
+  With fewer than ten connections every part's own guess is tried and the one that connects the most parts counts; the
+  real size where none is better. `model.json` says which it was (`ldu_from`).
+- **The topmost Empty is an LDraw model**, unless a model that says so itself lies below it: then it is a stage. LDraw importers mark none, and submodels are
   Empties too. Parts are all objects below it (`scene.below`), of a Mecabricks model only its direct children.
 - **An LDraw part can hang below another part** (ImportLDraw joins minifigures so). Then its keys are relative to a moving
-  parent: `bake.carriers` finds it, and a part that stands still gets keys too if what carries it moves.
+  parent: `bake.carriers` finds it, and a part that stands still gets keys too if what carries it moves. What carries a
+  part of the hand layer is of the hand layer itself (`bake.hand_layer`), or it would drag it along.
 - **Meshes with more than 100,000 vertices lose the triangles inside their studs** before the shapes are made: a baseplate
   with a logo on every stud took 40 seconds, now 3, with the same shape.
 - **One set of shapes: pieces and studs.** A part is a few convex pieces that follow its visible form, each 0.05 mm

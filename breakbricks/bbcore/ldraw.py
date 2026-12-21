@@ -20,6 +20,7 @@ HEAVY = 100_000                                     # vertices; heavier meshes a
 THIN = 0.4                                          # mm; what is flatter collides as a box of this thickness
 AGREE = 3                                           # so many parts or connections must say the same of the size
 SITS = 4.0                                          # LDU; a stud this close to a hole may sit in it
+SURE = 10                                           # so many connections, and nobody asks the single parts any more
 MANY = 5                                            # parts with points; not one connection among them is an error
 BOX = np.array([[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6], [0, 2, 6],
                 [0, 6, 4], [1, 5, 7], [1, 7, 3]])
@@ -151,7 +152,8 @@ def sizes(world):
 
 def _ldu(request, size, known, points, fits):
     """(world units per LDU, what told it). The origins of connected parts tell it exactly, but only from a first guess.
-    There are two, from the meshes and the real size: the one that more connections agree with is right"""
+    There are two, from the meshes and the real size: the one that more connections agree with is right. In a small model
+    every part has a guess of its own, and the one that connects the most is right; the real size where none is better"""
     extent, span, seen = [], [], set()
     for i, found in enumerate(known):
         if found and request.names[i] not in seen:
@@ -160,24 +162,43 @@ def _ldu(request, size, known, points, fits):
             ends = np.array([p.start for p in found]), np.array([p.axis for p in found]) * [[p.length] for p in found]
             extent.append(np.ptp(vertices, axis=0))
             span.append(np.ptp(np.concatenate([ends[0], ends[0] + ends[1]]), axis=0))
-    guess, agree = coarse_ldu(np.array(extent).reshape(-1, 3), np.array(span).reshape(-1, 3))
-    best, most = None, 0
+    ratio = ratios(np.array(extent).reshape(-1, 3), np.array(span).reshape(-1, 3))
+    guess, agree = coarse_ldu(ratio)
+    origin, best, most = request.world[:, :3, 3], None, 0
     for first in (guess * size, REAL_LDU) if agree else (REAL_LDU,):
-        ldu, votes = exact_ldu(first, request.world[:, :3, 3], points, fits)
+        ldu, votes = exact_ldu(first, origin, points, fits)
         if votes > most:
             best, most = ldu, votes
-    if most >= AGREE:
-        return exact_ldu(best, request.world[:, :3, 3], points, fits)[0], "connections"
-    return (guess * size, "meshes") if agree >= AGREE else (REAL_LDU, "real size")
+    if most >= SURE:
+        return exact_ldu(best, origin, points, fits)[0], "connections"
+    found, last = [], 0.0
+    for first, told in [(REAL_LDU, "real size"), (guess * size, "meshes"), *((r * size, "meshes") for r in ratio)]:
+        if first > 0 and abs(first / (last or 1) - 1) > 1e-3:
+            ldu, votes = exact_ldu(first, origin, points, fits)
+            found.append((_links(ldu, origin, points, fits), votes, ldu, "connections" if votes >= AGREE else told))
+            last = first
+    return max(found, key=lambda row: row[:2])[2:]              # the first of equals
 
 
-def coarse_ldu(extent, span):
-    """(mesh units per LDU, about, how many parts agree on it). extent: (g, 3) of the meshes, span: (g, 3) LDU of the
-    same parts' points. A brick is exactly as high as its points reach, no part is smaller: the lowest ratio many parts
-    agree on counts"""
+def _links(ldu, origin, points, fits):
+    """How many pairs of parts are connected if an LDU is that large"""
+    if not len(points.of):
+        return 0
+    return len(N.link_rows(points.owner, origin[points.owner] / ldu + points.start, points.axis, points.length,
+                           points.connector, points.kind, fits)[0])
+
+
+def ratios(extent, span):
+    """Mesh units per LDU as every part alone tells it, sorted; see coarse_ldu"""
     wide = span >= 8
     ratio = np.where(wide, extent / np.where(wide, span, 1), np.inf).min(1, initial=np.inf)
-    ratio = np.sort(ratio[np.isfinite(ratio) & (ratio > 0)])
+    return np.sort(ratio[np.isfinite(ratio) & (ratio > 0)])
+
+
+def coarse_ldu(ratio):
+    """(mesh units per LDU, about, how many parts agree on it), from ratios(extent, span) - extent: (g, 3) of the meshes,
+    span: (g, 3) LDU of the same parts' points. A brick is exactly as high as its points reach, no part is smaller: the
+    lowest ratio many parts agree on counts"""
     if not len(ratio):
         return 0.0, 0
     count = np.searchsorted(ratio, ratio * 1.1, "right") - np.arange(len(ratio))

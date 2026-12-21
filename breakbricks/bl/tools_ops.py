@@ -165,7 +165,8 @@ class BREAKBRICKS_OT_control_add(PartOperator, bpy.types.Operator):
         ob = bpy.data.objects.new("BB_Control", None)
         ob.empty_display_type = "SPHERE"
         # 50 mm of the model, in scene units
-        ob.empty_display_size = 50 * sum(empty.matrix_world.to_scale()) / 3
+        mm = json.loads(settings.summary or "{}").get("mm_per_unit")
+        ob.empty_display_size = 50 / mm if mm else 50 * sum(empty.matrix_world.to_scale()) / 3
         ob.location = context.scene.cursor.location
         settings.controls.objects.link(ob)
         select(context, [ob])

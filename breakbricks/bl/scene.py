@@ -35,19 +35,38 @@ def ldraw_name(ob):
             ref = json.loads(ob[LD_PART]).get("file")
         except (ValueError, AttributeError):
             ref = None
-    return ldraw.part_name(ref, ob.name) if ob.type == "MESH" else ""
+    name = ldraw.part_name(ref, ob.name) if ob.type == "MESH" else ""
+    return "" if name.startswith("stud") else name      # ImportLDraw can make an object of every stud
 
 
 def model_of(ob):
     """The Empty of the model an object belongs to, or None. LDraw importers mark no Empty that all of them share, and
     a submodel is an Empty of its own: there the topmost one is the model"""
-    top, one = None, ob
-    while one is not None:
+    way = []
+    while ob is not None:
+        way.append(ob)
+        ob = ob.parent
+    for one in way:                                     # asked first: below, every question walks through all objects
+        if one.type == "EMPTY" and '"ldraw"' in one.breakbricks.summary:
+            return one
+    for one in way:
         if is_model(one):
             return one
+    if not any(ldraw_name(one) for one in way) and not any(
+            ldraw_name(child) for one in way[-1:] for child in one.children_recursive):
+        return None
+    others = set()                                      # Empties above a model that says it is one: a stage, no model
+    for one in bpy.data.objects:
+        if one.type == "EMPTY" and (one.breakbricks.folder or one.get("mb_import")):
+            while one.parent is not None:
+                one = one.parent
+                others.add(one)
+    ob, top = way[0], None
+    for one in way:
+        if one in others:
+            break
         if one.type == "EMPTY":
             top = one
-        one = one.parent
     if top is not None and (ldraw_name(ob) or any(ldraw_name(child) for child in top.children_recursive)):
         return top
     return None
@@ -127,10 +146,13 @@ def find_parts(empty):
 
 
 def ldraw_parts(empty):
-    """(objects, their part files, number of meshes left out), by object name. Left out: no part number or no mesh"""
+    """(objects, their part files, number of meshes left out), by object name. Left out: no part number or no mesh. What
+    hangs below a part goes with it and is not counted"""
     meshes = sorted((ob for ob in empty.children_recursive if ob.type == "MESH"), key=lambda ob: ob.name)
     parts = [(ob, name) for ob in meshes if len(ob.data.polygons) for name in [ldraw_name(ob)] if name]
-    return [ob for ob, _ in parts], [name for _, name in parts], len(meshes) - len(parts)
+    mine = {ob for ob, _ in parts}
+    left_out = sum(ob not in mine and ob.parent not in mine for ob in meshes)
+    return [ob for ob, _ in parts], [name for _, name in parts], left_out
 
 
 # -- files --------------------------------------------------------------------------------------------------------
@@ -210,15 +232,12 @@ def load(empty):
     size = np.linalg.norm(now[:3, :3], axis=0)
     if np.abs(size - np.linalg.norm(then[:3, :3], axis=0)).max() > 1e-4 * size.max():
         raise UserError("The model was scaled since Prepare: run Prepare again")
-    # an animated part is asked for its rest only if Breakbricks knows it
-    moved = 0
-    for number, ob in enumerate(objects):
-        if REST in ob or not animated(ob):
-            own = np.array(rest_below(ob, empty))
-            apart = np.abs(own - local[number])
-            if apart[:3, 3].max() * size.max() * info["mm_per_unit"] > 0.5 or apart[:3, :3].max() > 0.02:
-                moved += 1
-            local[number] = own
+    moved, stood = 0, local.copy()
+    for number, own in enumerate(rests(objects, empty, stood)):
+        apart, long = np.abs(own - stood[number]), np.linalg.norm(stood[number, :3, :3], axis=0).max()
+        if apart[:3, 3].max() * size.max() * info["mm_per_unit"] > 0.5 or apart[:3, :3].max() > 0.02 * long:
+            moved += 1
+        local[number] = own
     if moved:
         raise UserError(f"{moved} parts were moved since Prepare: run Prepare again")
     to_world = now @ np.linalg.solve(then, np.array(info["model_to_world"]))
@@ -272,6 +291,25 @@ def above(ob, empty):
     """Where the unbroken parent of a part is below the model's Empty; None if that is its parent. An LDraw part can hang
     below a submodel's Empty, and below another part: ImportLDraw joins the parts of a minifigure so"""
     return None if ob.parent == empty else rest_below(ob.parent, empty)
+
+
+def rests(objects, empty, stood):
+    """Per part its unbroken transform below the model's Empty, (4, 4). An animated part is asked for it only if
+    Breakbricks knows it: else it is where it stood at Prepare (stood), and what hangs below it is measured from there"""
+    numbers, out = {ob: number for number, ob in enumerate(objects)}, [None] * len(objects)
+
+    def rest(number):
+        ob = objects[number]
+        if out[number] is None:
+            if animated(ob) and REST not in ob:
+                out[number] = stood[number]
+                return out[number]
+            own, one = np.array(rest_local(ob)), ob.parent
+            while one != empty and one not in numbers:
+                own, one = np.array(rest_local(one)) @ own, one.parent
+            out[number] = own if one == empty else rest(numbers[one]) @ own
+        return out[number]
+    return [rest(number) for number in range(len(objects))]
 
 
 def rest_below(ob, empty):
