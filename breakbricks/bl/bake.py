@@ -69,8 +69,8 @@ def is_hand(ob):
 def our_action(empty):
     """The Action of ours that only parts of this model use, or None. A copied model may still share the one of the
     original, so nothing but the use tells whose it is"""
-    family = {empty, *empty.children}
-    for ob in empty.children:
+    family = {empty, *scene.below(empty)}
+    for ob in scene.below(empty):
         action = ob.animation_data.action if ob.animation_data else None
         if action is not None and OURS in action:
             if all(user in family for slot in action.slots for user in slot.users()):
@@ -102,12 +102,43 @@ def clear(objects):
                 action.slots.remove(slot)
 
 
-def own_channels(prepared, world):
-    """(frames, 7) location and quaternion, per part, so that it stands at world (frames, n, 4, 4)"""
+def carriers(prepared):
+    """Per part: the number of the part it hangs below, -1 for none, and where its parent is below that part or, for
+    none, below the model's Empty; None: the Empty is its parent"""
+    numbers = {ob: number for number, ob in enumerate(prepared.objects)}
+    carrier, way = np.full(len(numbers), -1), []
+    for number, ob in enumerate(prepared.objects):
+        above = scene.above(ob, prepared.empty)
+        parent = ob.parent
+        while above is not None and parent != prepared.empty:
+            if parent in numbers:
+                carrier[number] = numbers[parent]
+                above = scene.rest_below(parent, prepared.empty).inverted() @ above
+                break
+            parent = parent.parent
+        way.append(None if above is None else np.array(above))
+    return carrier, way
+
+
+def carried(carrier, moves):
+    """moves (..., n) of the parts, and of all that hang below them: what is carried needs keys to stay where it is"""
+    out = moves.copy()
+    below = np.flatnonzero(carrier >= 0)
+    while len(below):
+        after = out[..., below] | out[..., carrier[below]]
+        if (after == out[..., below]).all():
+            break
+        out[..., below] = after
+    return out
+
+
+def own_channels(prepared, world, parent):
+    """(frames, 7) location and quaternion, per part, so that it stands at world (frames, n, 4, 4). parent: per part the
+    world matrix of what it hangs below, (4, 4) or (frames, 4, 4)"""
     frames = len(world)
     out = np.empty((frames, len(prepared.objects), 7))
     for number, ob in enumerate(prepared.objects):
-        below = np.linalg.solve(prepared.empty_world @ np.array(ob.matrix_parent_inverse), world[:, number])
+        below = np.linalg.solve(parent[number] @ np.array(ob.matrix_parent_inverse), world[:, number])
         size = np.linalg.norm(below[0, :3, :3], axis=0) * np.sign([a * b for a, b in zip(ob.scale, ob.delta_scale,
                                                                                          strict=True)])
         below[:, :3, :3] /= size
@@ -134,16 +165,17 @@ def world_of(prepared, poses, numbers):
 def write(prepared, poses, first):
     """Generator (job.py) that returns a WriteReport. poses: (frames, n, 7) relative to rest; a part whose poses are
     all its rest pose gets no keys."""
-    empty, objects = prepared.empty, prepared.objects
+    empty, objects, empty_world = prepared.empty, prepared.objects, prepared.empty_world
     hand = np.array([is_hand(ob) for ob in objects])
     kept = [n for n, ob in enumerate(objects) if hand[n] and not ob.get(LOCKED) and MARK in ob]
     State.no_return = True                                          # from here on Esc would leave half a result
     for n in np.flatnonzero(hand):
         objects[n][LOCKED] = True
     clear([ob for n, ob in enumerate(objects) if not hand[n]])
-    step = (poses[1:] != poses[:-1]).any(-1)                        # (frames - 1, n)
-    stands = (poses == rest_pose(prepared, poses.dtype)).all((0, 2))
-    numbers = np.flatnonzero(~hand & ~stands)
+    carrier, way = carriers(prepared)
+    step = carried(carrier, (poses[1:] != poses[:-1]).any(-1))      # (frames - 1, n)
+    leaves = carried(carrier, (poses != rest_pose(prepared, poses.dtype)).any((0, 2)))
+    numbers = np.flatnonzero(~hand & leaves)
     report = WriteReport(len(numbers), kept, np.flatnonzero(hand).tolist())
     if not len(numbers):
         return report
@@ -156,7 +188,11 @@ def write(prepared, poses, first):
     for at in range(0, len(numbers), 50):
         some = numbers[at:at + 50]
         part = replace(prepared, objects=[objects[n] for n in some])
-        channels = own_channels(part, world_of(prepared, poses[:, some], some)).astype(np.float32)
+        parent = []
+        for n in some:
+            holds = empty_world if carrier[n] < 0 else world_of(prepared, poses[:, [carrier[n]]], [carrier[n]])[:, 0]
+            parent.append(holds if way[n] is None else holds @ way[n])
+        channels = own_channels(part, world_of(prepared, poses[:, some], some), parent).astype(np.float32)
         for k, number in enumerate(some):
             moving = np.flatnonzero(step[:, number])
             a, b = (moving[0], moving[-1] + 1) if len(moving) else (0, 0)
@@ -253,7 +289,7 @@ def _write_then(then, poses, raw):
 
 def restore(empty, hand=False):
     """Original transforms back, our keys gone; parts of the hand layer only if hand is set. Returns how many"""
-    parts = [ob for ob in empty.children if scene.ORDINAL in ob and (hand or not is_hand(ob))]
+    parts = [ob for ob in scene.below(empty) if scene.ORDINAL in ob and (hand or not is_hand(ob))]
     touched = [ob for ob in parts if scene.REST in ob or scene.animated(ob)]
     for ob in touched:
         if scene.REST not in ob and scene.animated(ob):

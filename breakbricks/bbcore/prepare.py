@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import _vendor, child
+from . import ldraw as L
 from . import model as M
 from . import net as N
 from . import points as T
@@ -77,9 +78,27 @@ def prepare(path, world, ordinal, by_name, report):
     scene = {**scene, "parts": [{**listed[o], "matrix": m.reshape(-1).tolist()}
                                 for o, m in zip(ordinal.tolist(), place.matrix, strict=True)]}
     report.stage("Finding the connections")
-    from . import engine_rapier as engine
     model = M.read(scene, _vendor.load("mb_to_ldraw").read_list(DATA)[0], T.load(os.path.join(DATA, "points.json.gz")))
     found = N.build(scene, model.parts, model.table, _vendor.load("ldraw_snap").fits)
+    whole, shapes, info = _solid(model, found, report)
+    return whole, shapes, {**info, "kind": "zmbx", "moved": np.flatnonzero(place.moved).tolist(),
+                           "model_to_world": place.model_to_world.tolist(), "mm_per_unit": place.mm_per_unit,
+                           "file": name, **zmbx.fingerprint(path)}
+
+
+def prepare_ldraw(request, report):
+    """prepare() for a model of LDraw parts. request: ldraw.Request, there is no file"""
+    report.stage("Finding the connections")
+    read = L.read(request, T.load(os.path.join(DATA, "points.json.gz")))
+    found = N.linked(read.model.n, read.model.points, read.model.reason, _vendor.load("ldraw_snap").fits)
+    whole, shapes, info = _solid(read.model, found, report)
+    return whole, shapes, {**info, "kind": "ldraw", "moved": [], "model_to_world": read.model_to_world.tolist(),
+                           "mm_per_unit": read.mm_per_unit, "ldu_from": read.ldu_from}
+
+
+def _solid(model, found, report):
+    """From the model and its connections to what the simulation needs, and what is known of both kinds of model"""
+    from . import engine_rapier as engine
     report.check()
     report.stage("Fastening loose parts")
     whole = M.fasten_loose(model, found, engine)
@@ -95,14 +114,12 @@ def prepare(path, world, ordinal, by_name, report):
     print(f"collision shapes: {time.time() - start:.1f} s")
     alone = np.ones(model.n, bool)
     alone[found.pairs.reshape(-1)] = False
-    info = {"format": FORMAT, "parts": model.n, "with_data": int((found.reason == 0).sum()), "loose": np.flatnonzero(alone).tolist(),
-            "fastened": len(whole.pairs) - len(found.pairs), "connections": len(found.pairs),
-            "groups": int(N.components(whole.n_parts, whole.pairs).max()) + 1,
-            "moved": np.flatnonzero(place.moved).tolist(), "pieces": len(shapes.piece_part),
-            "studs": len(shapes.stud), "nested": len(shapes.nested), "blind": shapes.blind,
-            "model_to_world": place.model_to_world.tolist(), "mm_per_unit": place.mm_per_unit,
-            "file": name, **zmbx.fingerprint(path)}
-    return whole, shapes, info
+    return whole, shapes, {
+        "format": FORMAT, "parts": model.n, "with_data": int((found.reason == 0).sum()),
+        "loose": np.flatnonzero(alone).tolist(), "fastened": len(whole.pairs) - len(found.pairs),
+        "connections": len(found.pairs), "groups": int(N.components(whole.n_parts, whole.pairs).max()) + 1,
+        "pieces": len(shapes.piece_part), "studs": len(shapes.stud), "nested": len(shapes.nested),
+        "blind": shapes.blind}
 
 
 def save_request(path, zmbx_path, world, ordinal, by_name):
@@ -117,7 +134,12 @@ def main(argv):
 
     def work(report):
         with np.load(request) as data:
-            net, shapes, info = prepare(str(data["zmbx"]), data["world"], data["ordinal"], bool(data["by_name"]), report)
+            of_ldraw = "kind" in data.files
+            if not of_ldraw:
+                net, shapes, info = prepare(str(data["zmbx"]), data["world"], data["ordinal"], bool(data["by_name"]),
+                                            report)
+        if of_ldraw:
+            net, shapes, info = prepare_ldraw(L.load_request(request), report)
         child.write_whole(os.path.join(folder, "net.npz"), lambda p: N.save(net, p))
         child.write_whole(os.path.join(folder, "shapes.npz"), lambda p: M.save_shapes(shapes, p))
 

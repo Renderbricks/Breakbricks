@@ -31,7 +31,7 @@ class PartOperator(NeedsModel):
     def selected(self, context):
         """(Empty, selected parts of the model)"""
         empty = scene.active_model(context)
-        parts = [ob for ob in context.selected_objects if ob.parent == empty and scene.ORDINAL in ob]
+        parts = [ob for ob in context.selected_objects if scene.ORDINAL in ob and scene.belongs(ob, empty)]
         if not parts:
             self.report({"ERROR"}, "Select parts of the model")
         return empty, parts

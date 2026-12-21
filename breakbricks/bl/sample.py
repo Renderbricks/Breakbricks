@@ -35,7 +35,7 @@ def obstacles(empty, scene):
     out = {}
     for entry in empty.breakbricks.colliders:
         for ob in entry.collection.all_objects if entry.collection else ():
-            if ob.type == "MESH" and ob.parent != empty and scene.objects.get(ob.name) == ob:
+            if ob.type == "MESH" and not model_scene.belongs(ob, empty) and scene.objects.get(ob.name) == ob:
                 out[ob.name] = ob
     return list(out.values())
 

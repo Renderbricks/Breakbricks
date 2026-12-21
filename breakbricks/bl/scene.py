@@ -10,6 +10,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion
 
+from ..bbcore import ldraw
 from ..bbcore import model as M
 from ..bbcore import net as N
 from ..bbcore.constants import FORMAT
@@ -17,6 +18,7 @@ from .job import UserError
 
 PART_NAME = re.compile(r"^part(\.\d+)?$")           # the importer's names
 RECORD, SOURCE = "mb_part_ordinal", "mb_part_source"    # the Renderbricks editor's record of a part; only read here
+LD_REF, LD_PART = "ld_ref", "ld_part"      # Renderdraw: the part file of an object, and the record its editor keeps
 ORDINAL, REST = "bb_ordinal", "bb_rest"
 
 
@@ -25,13 +27,55 @@ def is_model(ob):
         child.type == "MESH" and (RECORD in child or PART_NAME.match(child.name)) for child in ob.children[:3]))
 
 
+def ldraw_name(ob):
+    """The LDraw part file of an object, "" if it is none"""
+    ref = ob.get(LD_REF)
+    if not ref and isinstance(ob.get(LD_PART), str):        # a part placed in Renderdraw's editor has only its record
+        try:
+            ref = json.loads(ob[LD_PART]).get("file")
+        except (ValueError, AttributeError):
+            ref = None
+    return ldraw.part_name(ref, ob.name) if ob.type == "MESH" else ""
+
+
 def model_of(ob):
-    """The Empty of the model an object belongs to, or None"""
-    while ob is not None:
-        if is_model(ob):
-            return ob
-        ob = ob.parent
+    """The Empty of the model an object belongs to, or None. LDraw importers mark no Empty that all of them share, and
+    a submodel is an Empty of its own: there the topmost one is the model"""
+    top, one = None, ob
+    while one is not None:
+        if is_model(one):
+            return one
+        if one.type == "EMPTY":
+            top = one
+        one = one.parent
+    if top is not None and (ldraw_name(ob) or any(ldraw_name(child) for child in top.children_recursive)):
+        return top
     return None
+
+
+def kind_of(empty):
+    """"zmbx" or "ldraw". A prepared model says it itself"""
+    if empty.breakbricks.summary:
+        return json.loads(empty.breakbricks.summary).get("kind", "zmbx")
+    if any(ob.type == "MESH" and (RECORD in ob or PART_NAME.match(ob.name)) for ob in empty.children):
+        return "zmbx"
+    return "ldraw" if any(ldraw_name(ob) for ob in empty.children_recursive) else "zmbx"
+
+
+def below(empty):
+    """The objects that can be parts of a model: of an LDraw model also those in its submodels"""
+    return empty.children_recursive if kind_of(empty) == "ldraw" else empty.children
+
+
+def belongs(ob, empty):
+    """Whether an object is below a model as its parts are"""
+    if kind_of(empty) != "ldraw":
+        return ob.parent == empty
+    while ob.parent is not None:
+        ob = ob.parent
+        if ob == empty:
+            return True
+    return False
 
 
 def active_model(context):
@@ -67,6 +111,13 @@ def find_parts(empty):
     parts = [ob for ob in meshes if PART_NAME.match(ob.name)]
     parts.sort(key=lambda ob: int(ob.name[5:] or 0))
     return parts, list(range(len(parts))), True
+
+
+def ldraw_parts(empty):
+    """(objects, their part files, number of meshes left out), by object name. Left out: no part number or no mesh"""
+    meshes = sorted((ob for ob in empty.children_recursive if ob.type == "MESH"), key=lambda ob: ob.name)
+    parts = [(ob, name) for ob in meshes if len(ob.data.polygons) for name in [ldraw_name(ob)] if name]
+    return [ob for ob, _ in parts], [name for _, name in parts], len(meshes) - len(parts)
 
 
 # -- files --------------------------------------------------------------------------------------------------------
@@ -135,7 +186,7 @@ def load(empty):
     except (OSError, KeyError, ValueError) as error:
         raise UserError("The prepared data is missing: run Prepare") from error
     objects = [None] * net.n_parts
-    for ob in empty.children:
+    for ob in below(empty):
         number = ob.get(ORDINAL)
         if number is not None and 0 <= number < net.n_parts and objects[number] is None:
             objects[number] = ob
@@ -150,7 +201,7 @@ def load(empty):
     moved = 0
     for number, ob in enumerate(objects):
         if REST in ob or not animated(ob):
-            own = np.array(rest_local(ob))
+            own = np.array(rest_below(ob, empty))
             apart = np.abs(own - local[number])
             if apart[:3, 3].max() * size.max() * info["mm_per_unit"] > 0.5 or apart[:3, :3].max() > 0.02:
                 moved += 1
@@ -199,6 +250,18 @@ def delta_rotation(ob, mode):
 
 
 def rest_local(ob):
-    """The unbroken part's transform below its Empty"""
+    """The unbroken part's transform below its parent"""
     own = ob.matrix_basis if REST not in ob else Matrix(np.reshape(ob[REST]["matrix"], (4, 4)).tolist())
     return ob.matrix_parent_inverse @ own
+
+
+def above(ob, empty):
+    """Where the unbroken parent of a part is below the model's Empty; None if that is its parent. An LDraw part can hang
+    below a submodel's Empty, and below another part: ImportLDraw joins the parts of a minifigure so"""
+    return None if ob.parent == empty else rest_below(ob.parent, empty)
+
+
+def rest_below(ob, empty):
+    """The unbroken part's transform below the model's Empty"""
+    way = above(ob, empty)
+    return rest_local(ob) if way is None else way @ rest_local(ob)
