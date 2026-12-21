@@ -4,8 +4,8 @@ Breaks LEGO models in Blender where they are really connected: studs, pins, axle
 of the whole model bursting into loose parts. You decide where and when, and you keep what comes out as ordinary
 keyframes.
 
-**State:** 0.3.0, in development, not released. For models imported from **Mecabricks** (`.zmbx`). Suggested by Crow on
-the Renderbricks Discord (12 December 2026).
+**State:** 0.3.5, in development, not released. For models from **Mecabricks** (`.zmbx`) and **LDraw** (`.ldr`, `.mpd`).
+Suggested by Crow on the Renderbricks Discord (12 December 2026).
 
 ## What it does
 
@@ -24,9 +24,10 @@ the Renderbricks Discord (12 December 2026).
 
 ## First steps
 
-1. Import the model with a Mecabricks importer and **save the .blend**. Simulations are kept in a folder
+1. Import the model with a Mecabricks or LDraw importer and **save the .blend**. Simulations are kept in a folder
    `breakbricks` beside it.
-2. Select a part. In the 3D view's sidebar open **Breakbricks**, choose the same `.zmbx` file and press **Prepare**.
+2. Select a part. In the 3D view's sidebar open **Breakbricks** and press **Prepare**. A Mecabricks model asks for its
+   `.zmbx` file first; an LDraw model needs no file.
 3. Press **Add Control Object** and animate the ball so that it passes through the model. Its size is its reach.
 4. **Preview Breaks** tells how many connections open and which parts come off in how many pieces, without simulating.
    *Fragment size* sets how many parts stay together; another *Seed* breaks the model differently.
@@ -35,6 +36,17 @@ the Renderbricks Discord (12 December 2026).
 
 Optional: **Selection to New Group** makes a collection that holds or breaks differently; **Colliders** takes
 collections the debris should land on. The floor under the model is built in and can be switched off.
+
+LDraw models:
+
+- Tested with **Renderdraw** (Renderbricks) and **ImportLDraw** by Toby Nelson. Another importer works too if every part
+  is an object of its own, named after its part file (`3001.dat`), and all parts hang below one Empty.
+- Submodels may lie in Empties of their own; the topmost Empty is the model.
+- What is no LDraw part is left out and counted in the panel. Parts the LDCad Shadow Library does not describe are held
+  by what they touch.
+- Not possible: models made of Geometry Nodes instances, and submodels that are animated. Modifiers that change the form
+  of a part are not seen.
+- **Prepare** takes about two minutes for a house of 2,000 parts, once.
 
 Good to know:
 

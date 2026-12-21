@@ -2,8 +2,8 @@
 
 **points.json.gz** – connection points of LDraw parts, derived from the **LDCad Shadow Library** by Roland Melkert and
 contributors, <https://github.com/RolandMelkert/LDCadShadowLibrary>. The commit it was built from is in the file itself
-(`_source`). Changes: only the parts named in `parts.csv` were taken, and every connection was reduced to its start,
-axis, length and connector type (`tools/build_points.py`).
+(`_source`). Changes: every connection was reduced to its start, axis, length and connector type, and parts
+with the same connections are stored once (`tools/build_points.py`).
 Licence of the source and of this derived file: **Creative Commons Attribution-ShareAlike 4.0 International**
 (CC BY-SA 4.0), full text in `LICENSE-CC-BY-SA-4.0.txt`.
 

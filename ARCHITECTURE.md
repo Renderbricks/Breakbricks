@@ -10,18 +10,18 @@ keyframes onto the original parts.
 | `breakbricks/bbcore/` | the calculating core: no bpy, numpy only; runs in Blender, in the child process and under pytest |
 | `breakbricks/bl/` | the Blender side: properties, part map, sampling the scene, writing keys, panel |
 | `breakbricks/vendor/` | unchanged copies of bpy-free modules of the Renderbricks editor, with checksums (`tools/sync_vendor.py`) |
-| `breakbricks/data/` | measured part list, connection points derived from the LDCad Shadow Library (see `NOTICE.md`) |
+| `breakbricks/data/` | measured part list, connection points of the whole LDraw library derived from the LDCad Shadow Library (see `NOTICE.md`) |
 | `breakbricks/wheels/` | `rapier3d`, unmodified, for three systems |
 | `tests/core/` | Stage A (seconds, pre-commit), Stage B `models`, Stage C `engine`: `python tools/run_tests.py [all]` |
 | `tests/blender/` | Stage D: `python tools/run_blender_tests.py` |
 
 Units in `bbcore`: millimetres at real size, seconds, grams. A *pose* is seven numbers `x y z qw qx qy qz`.
-*Model space* is the space of the `.zmbx` (mm, Y up). *Sim space* is world space in real millimetres (Z up).
+*Model space* is the space of the `.zmbx` (mm, Y up); of an LDraw model it is LDraw's own, in mm and Y up. *Sim space* is world space in real millimetres (Z up).
 
 ## The way of the data
 
 ```
-.zmbx ──► Prepare (child process) ──► net.npz, shapes.npz, model.json
+.zmbx, or the LDraw parts in the scene ──► Prepare (child process) ──► net.npz, shapes.npz, model.json
 scene ──► sample.py ──► pipeline.plan ──► Breaks: what opens when, what leaves together ──► plan.npz (Preview), job.npz
 job.npz ──► Simulate (child process) ──► raw.npz: poses and the breaks as they happened
 raw.npz ──► repair ──► bake.py ──► keys on the parts
@@ -35,6 +35,9 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
 - **Prepare** (`bbcore/prepare.py`): reads the model, finds the connections (`net.py`), makes the shapes (`model.shapes_of`),
   fastens loose parts to what they touch. It needs neither Blender nor the scene. `bl/scene.py` then matches the
   Blender objects to the file by their matrices.
+- **Prepare of an LDraw model** (`bbcore/ldraw.py`): there is no file, `bl/prepare_op.py` hands the child process what the
+  scene knows: part file, matrix and mesh of every part. `scene.ldraw_name` finds the part file (Renderdraw's notes, else
+  the object's name). From the net on, everything is the same for both kinds.
 - **Plan** (`bl/sample.py`, `bl/pipeline.py`, `bbcore/schedule.py`, `fragments.py`, `groups.py`, `chunks.py`): which parts
   the control objects run into and which fragment leaves with them, where controls without *Push* touch connections, what
   the collections and the hand layer say about it.
@@ -48,6 +51,16 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
 
 ## Decisions worth knowing
 
+- **How large an LDraw unit is, the model says itself.** Importers scale differently, and Prepare needs the size to a
+  hundredth of a millimetre. Two first guesses (the meshes against their points, and the real size) are tried on the
+  distances of parts that could be connected; the one more connections agree with wins and is then exact (`ldraw._ldu`).
+  Too few connections: the guess from the meshes, then the real size. `model.json` says which it was (`ldu_from`).
+- **The topmost Empty is an LDraw model**, unless one below it was prepared. LDraw importers mark none, and submodels are
+  Empties too. Parts are all objects below it (`scene.below`), of a Mecabricks model only its direct children.
+- **An LDraw part can hang below another part** (ImportLDraw joins minifigures so). Then its keys are relative to a moving
+  parent: `bake.carriers` finds it, and a part that stands still gets keys too if what carries it moves.
+- **Meshes with more than 100,000 vertices lose the triangles inside their studs** before the shapes are made: a baseplate
+  with a logo on every stud took 40 seconds, now 3, with the same shape.
 - **One set of shapes: pieces and studs.** A part is a few convex pieces that follow its visible form, each 0.05 mm
   smaller on every side (`bbcore/pieces.py`), and meets parts, floor and obstacles with them. A stud is solid once
   nothing covers it, and parts that reach into each other in the model meet once they have come apart

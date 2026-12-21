@@ -12,6 +12,9 @@ It stands on the work of others:
 - **LDraw Parts Library** (<https://www.ldraw.org>) and **Mecabricks** by Nicolas Jarraud
   (<https://www.mecabricks.com>): part numbers and the models this add-on works with. No geometry of either is
   contained here.
+- **ImportLDraw** by Toby Nelson (<https://github.com/TobyLobster/ImportLDraw>) and **Renderdraw** by Renderbricks, a fork of
+  **ldr_tools_blender** by ScanMountGoat (<https://github.com/ScanMountGoat/ldr_tools_blender>): the importers whose LDraw
+  models this add-on was tested with. No code of theirs is contained here.
 - **Blender** (<https://www.blender.org>) and **NumPy** (<https://numpy.org>), which Blender brings along.
 - **Physika** by voyager-so (<https://github.com/voyager-so/physika>, engine under MIT or Apache License 2.0): the idea of working
   out the load on every connection inside a rigid chunk from an elastic net in balance. The code here is written anew.
