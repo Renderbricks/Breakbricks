@@ -20,7 +20,7 @@ class NeedsModel:
     def allowed(cls, context):
         empty = scene.active_model(context)
         if empty is None:
-            cls.poll_message_set("Select a part of a Mecabricks model")
+            cls.poll_message_set(". ".join(scene.why_not(context)))
         elif not empty.breakbricks.summary:
             cls.poll_message_set("Prepare the model first")
         elif not bpy.data.filepath:

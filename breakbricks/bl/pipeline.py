@@ -95,11 +95,10 @@ def plan(context, prepared, sampled, first, last):
     until = np.full(n, NEVER, np.int64)
     a, b = net.pairs[:, 0], net.pairs[:, 1]
     rest, s = bake.rest_pose(prepared, float), prepared.shapes
-    for number, ob in enumerate(prepared.objects):      # parts of the hand layer stand or go their own way
-        if bake.is_hand(ob):
-            held[number] = True
-            if number in sampled.driven:
-                until[number] = first + first_move(sampled.driven[number], rest[number])
+    for number in np.flatnonzero(bake.hand_layer(prepared.objects)):    # they stand or go their own way
+        held[number] = True
+        if number in sampled.driven:
+            until[number] = first + first_move(sampled.driven[number], rest[number])
     turn, at = prepared.to_sim[:3, :3].T, prepared.to_sim[:3, 3]
     by_hand = overrides(prepared.empty)[1]
     named = np.array([tuple(pair) in by_hand for pair in net.pairs.tolist()], bool)

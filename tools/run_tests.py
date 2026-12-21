@@ -8,17 +8,20 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from checkout import main_checkout  # noqa: E402 the path had to be set first
 
 
 def main(args):
-    for python in (".venv/Scripts/python.exe", ".venv/bin/python"):
-        if os.path.exists(os.path.join(ROOT, python)):
+    for python in (os.path.join(home, name) for home in (ROOT, main_checkout())
+                   for name in (".venv/Scripts/python.exe", ".venv/bin/python")):
+        if os.path.exists(python):
             break
     else:
         sys.exit("no .venv: python -m venv .venv, then pip install pytest numpy breakbricks/wheels/<your wheel>")
     marks = [] if "all" in args else ["-x", "-m", "not models and not engine"]
     rest = [a for a in args if a != "all"] or ["tests/core"]
-    return subprocess.run([os.path.join(ROOT, python), "-m", "pytest", "-q", *marks, *rest], cwd=ROOT,
+    return subprocess.run([python, "-m", "pytest", "-q", *marks, *rest], cwd=ROOT,
                           check=False).returncode
 
 

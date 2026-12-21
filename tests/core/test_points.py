@@ -1,4 +1,6 @@
 import csv
+import hashlib
+import json
 import os
 import random
 
@@ -39,8 +41,26 @@ def test_table_covers_the_list(table):
     source = points.source(TABLE)
     with open(os.path.join(local.DATA, "parts.csv"), encoding="utf-8-sig", newline="") as handle:
         named = {row["ldraw"] for row in csv.DictReader(handle) if row["ldraw"]}
-    assert named == set(table) | set(source["without_points"])
+    assert named <= set(table) | set(source["without_points"]) and not set(table) & set(source["without_points"])
+    assert len(table) == source["all_parts"] > 20000 and os.path.getsize(TABLE) < 1.5e6
     assert source["licence"] == "CC BY-SA 4.0" and "Melkert" in source["from"] and len(source["shadow_commit"]) == 40
+
+
+def test_the_measured_parts_keep_their_points(table):
+    """What a Mecabricks model is connected by: the 2,639 parts of 0.3.0, recorded on 13774a6"""
+    with open(os.path.join(local.DATA, "parts.csv"), encoding="utf-8-sig", newline="") as handle:
+        named = sorted({row["ldraw"] for row in csv.DictReader(handle)} & set(table))
+    found = hashlib.sha256()
+    for name in named:
+        found.update(json.dumps([name, [[*p.start, *p.axis, p.length, points.encode(p.connector)] for p in table[name]]])
+                     .encode())
+    assert (len(named), found.hexdigest()[:16]) == (2639, "e2d5bd3ce8faee30")
+
+
+def test_only_the_named_parts_are_read(table):
+    some = points.load(TABLE, ["3001.dat", "3023.dat", "no such part.dat"])
+    assert set(some) == {"3001.dat", "3023.dat"} and all(some[name] == table[name] for name in some)
+    assert len(some["3001.dat"]) == 22
 
 
 @pytest.mark.models

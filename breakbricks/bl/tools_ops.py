@@ -14,7 +14,7 @@ class ModelOperator:
     @classmethod
     def poll(cls, context):
         if scene.active_model(context) is None:
-            cls.poll_message_set("Select a part of a Mecabricks model")
+            cls.poll_message_set(". ".join(scene.why_not(context)))
             return False
         if State.running:
             cls.poll_message_set("Breakbricks is busy")
@@ -31,7 +31,7 @@ class PartOperator(NeedsModel):
     def selected(self, context):
         """(Empty, selected parts of the model)"""
         empty = scene.active_model(context)
-        parts = [ob for ob in context.selected_objects if ob.parent == empty and scene.ORDINAL in ob]
+        parts = [ob for ob in context.selected_objects if scene.ORDINAL in ob and scene.belongs(ob, empty)]
         if not parts:
             self.report({"ERROR"}, "Select parts of the model")
         return empty, parts
@@ -165,7 +165,8 @@ class BREAKBRICKS_OT_control_add(PartOperator, bpy.types.Operator):
         ob = bpy.data.objects.new("BB_Control", None)
         ob.empty_display_type = "SPHERE"
         # 50 mm of the model, in scene units
-        ob.empty_display_size = 50 * sum(empty.matrix_world.to_scale()) / 3
+        mm = json.loads(settings.summary or "{}").get("mm_per_unit")
+        ob.empty_display_size = 50 / mm if mm else 50 * sum(empty.matrix_world.to_scale()) / 3
         ob.location = context.scene.cursor.location
         settings.controls.objects.link(ob)
         select(context, [ob])

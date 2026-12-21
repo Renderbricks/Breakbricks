@@ -1,6 +1,9 @@
-"""Build breakbricks/data/points.json.gz: the connection points of every LDraw part the measured list names.
+"""Build breakbricks/data/points.json.gz: the connection points of every LDraw part that has any.
 
-python tools/build_points.py --shadow <LDCadShadowLibrary> --ldraw <library> [--ldraw <library> ...]
+python tools/build_points.py --shadow <LDCadShadowLibrary> --ldraw <library> [--ldraw <library> ...] [--more <library>]
+
+The parts of the measured list come first and only from the --ldraw libraries, so that a Mecabricks model gets the same
+net whatever else is added. Then follows every other part of all libraries; --more: libraries for these only.
 
 The points are read by the editor's ldraw_snap.py (the copy under breakbricks/vendor). Nothing else reads LDCad data."""
 import argparse
@@ -53,10 +56,28 @@ def commit(folder):
                           text=True).stdout.strip()
 
 
+def rows_of(library, name, connectors):
+    """The points of a part as the table stores them; connectors: {connector: its number}, grows"""
+    rows = []
+    for p in points_of(library, name):
+        if points.decode(json.loads(json.dumps(points.encode(p.connector)))) != p.connector:
+            sys.exit(f"{name}: the connector {p.connector} does not survive the file")
+        at = connectors.setdefault(p.connector, len(connectors))
+        rows.append([round(v, 4) for v in p.start] + [round(v, 6) for v in p.axis] + [round(p.length, 4), at])
+    return rows
+
+
+def part_files(roots):
+    """Names of all part files, without the subparts in parts/s"""
+    return sorted({entry.name.lower() for root in roots for entry in os.scandir(os.path.join(root, "parts"))
+                   if entry.is_file() and entry.name.lower().endswith(".dat")})
+
+
 def main():
     ask = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ask.add_argument("--shadow", required=True)
     ask.add_argument("--ldraw", required=True, action="append")
+    ask.add_argument("--more", action="append", default=[])
     ask.add_argument("--list", default=os.path.join(ROOT, "breakbricks", "data"))
     ask.add_argument("--out", default=os.path.join(ROOT, "breakbricks", "data", "points.json.gz"))
     args = ask.parse_args()
@@ -66,28 +87,40 @@ def main():
         names = sorted({row["ldraw"] for row in csv.DictReader(handle) if row["ldraw"]})
     connectors, parts, without = {}, {}, []
     for name in names:
-        found = points_of(library, name)
-        if not found:
+        rows = rows_of(library, name, connectors)
+        if rows:
+            parts[name] = rows
+        else:
             without.append(name)
+    # prints and moved parts have the points of another part: they are only named
+    known, same = {}, {}
+    for name, rows in parts.items():
+        known.setdefault(json.dumps(rows), name)
+    wide = snap.Library(args.shadow, args.ldraw + args.more)
+    of_list = set(names)
+    others = [name for name in part_files(args.ldraw + args.more) if name not in of_list]
+    for name in others:
+        rows = rows_of(wide, name, connectors)
+        if not rows:
             continue
-        rows = []
-        for p in found:
-            if points.decode(json.loads(json.dumps(points.encode(p.connector)))) != p.connector:
-                sys.exit(f"{name}: the connector {p.connector} does not survive the file")
-            at = connectors.setdefault(p.connector, len(connectors))
-            rows.append([round(v, 4) for v in p.start] + [round(v, 6) for v in p.axis] + [round(p.length, 4), at])
-        parts[name] = rows
+        first = known.setdefault(json.dumps(rows), name)
+        if first == name:
+            parts[name] = rows
+        else:
+            same[name] = first
     with open(table, "rb") as handle:
         digest = hashlib.sha256(handle.read()).hexdigest()
     source = {"from": "LDCad Shadow Library, Roland Melkert and contributors",
               "url": "https://github.com/RolandMelkert/LDCadShadowLibrary", "shadow_commit": commit(args.shadow),
-              "licence": "CC BY-SA 4.0", "list_sha256": digest, "without_points": without}
-    text = json.dumps({"_source": source, "connectors": [points.encode(c) for c in connectors], "parts": parts},
+              "licence": "CC BY-SA 4.0", "list_sha256": digest, "without_points": without,
+              "all_parts": len(parts) + len(same)}
+    text = json.dumps({"_source": source, "connectors": [points.encode(c) for c in connectors], "parts": parts,
+                       "same": same},
                       separators=(",", ":"))
     with open(args.out, "wb") as raw, gzip.GzipFile("", "wb", 9, raw, mtime=0) as handle:     # no date: same bytes
         handle.write(text.encode("utf-8"))
-    print(f"{len(parts)} parts, {sum(map(len, parts.values()))} points, {len(connectors)} connectors, "
-          f"{len(without)} without points, {os.path.getsize(args.out) / 1e6:.2f} MB")
+    print(f"{len(parts) + len(same)} of {len(names) + len(others)} parts, {len(parts)} different, {sum(map(len, parts.values()))} points, {len(connectors)} connectors, "
+          f"{len(without)} of the list without points, {os.path.getsize(args.out) / 1e6:.2f} MB")
 
 
 if __name__ == "__main__":

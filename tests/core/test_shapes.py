@@ -70,3 +70,19 @@ def test_hull_and_volume_stand_corners_that_nearly_coincide():
     points, planes = engine_rapier.hull(corners)
     assert (corners @ planes[:, :3].T + planes[:, 3]).max() < 0.1
     assert engine_rapier.volume(corners) == pytest.approx(80, rel=0.01)
+
+
+def test_the_vertices_of_studs_are_those_every_stud_alone_finds():
+    rng = np.random.default_rng(3)
+    vertices = rng.uniform((-40, -5, -10), (40, 5, 10), (20000, 3))
+    ways = rng.normal(size=(64, 3))
+    studs = list(zip(rng.uniform((-40, -5, -10), (40, 5, 10), (64, 3)), ways / np.linalg.norm(ways, axis=1)[:, None],
+                     strict=True))
+    want = np.zeros(len(vertices), bool)
+    for foot, up in studs:
+        away = vertices - foot
+        height = away @ up
+        radius = np.linalg.norm(away - height[:, None] * up, axis=1)
+        want |= (radius < shapes.STUD_RADIUS) & (height > 0.05) & (height < shapes.STUD_HEIGHT)
+    assert want.any() and (shapes.stud_vertices(vertices, studs) == want).all()
+    assert not shapes.stud_vertices(vertices, []).any()

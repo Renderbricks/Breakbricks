@@ -7,15 +7,29 @@ GAP = 0.05                  # mm, every side: the value that let walls stand and
 STUD_RADIUS, STUD_HEIGHT = 2.6, 2.1     # mm, a little more than a stud (2.4 and 1.8)
 
 
+def stud_vertices(vertices, studs):
+    """(k,) bool: which vertices belong to a stud. studs: [(foot, direction)] in the same frame. A baseplate has 500 studs
+    and a million vertices: along its longest side only those near a stud are looked at"""
+    on = np.zeros(len(vertices), bool)
+    if not len(studs) or not len(vertices):
+        return on
+    side = int(np.argmax(np.ptp(vertices, axis=0)))
+    order = np.argsort(vertices[:, side], kind="stable")
+    line, reach = vertices[order, side], STUD_RADIUS + STUD_HEIGHT
+    for foot, up in studs:
+        foot, up = np.asarray(foot, float), np.asarray(up, float)
+        a, b = np.searchsorted(line, [foot[side] - reach, foot[side] + reach])
+        near = order[a:b]
+        away = vertices[near] - foot
+        height = away @ up
+        radius = np.linalg.norm(away - height[:, None] * up, axis=1)
+        on[near[(radius < STUD_RADIUS) & (height > 0.05) & (height < STUD_HEIGHT)]] = True
+    return on
+
+
 def strip_studs(vertices, studs):
     """Vertices without studs. studs: [(foot, direction)] in the same frame"""
-    keep = np.ones(len(vertices), bool)
-    for foot, up in studs:
-        away = vertices - np.asarray(foot, float)
-        height = away @ np.asarray(up, float)
-        radius = np.linalg.norm(away - height[:, None] * np.asarray(up, float), axis=1)
-        keep &= ~((radius < STUD_RADIUS) & (height > 0.05) & (height < STUD_HEIGHT))
-    body = vertices[keep]
+    body = vertices[~stud_vertices(vertices, studs)]
     return body if len(body) >= 4 and np.ptp(body, axis=0).min() > 0.3 else vertices
 
 
