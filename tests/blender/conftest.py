@@ -18,7 +18,7 @@ if os.environ.get("BREAKBRICKS_INSTALLED"):
 else:
     import breakbricks
     breakbricks.register()
-FIXTURES = os.path.join(local.ROOT, "_CLAUDE_", "models", "fixtures")
+FIXTURES = os.path.join(local.MAIN, "_CLAUDE_", "models", "fixtures")
 
 
 class Case:

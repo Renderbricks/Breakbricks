@@ -3,12 +3,13 @@ needed for Stage A; a test that finds nothing skips and says so."""
 import os
 
 import pytest
+from checkout import ROOT, main_checkout
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAIN = main_checkout()
 MODELS = os.environ.get("BREAKBRICKS_MODELS") or os.path.join(
-    ROOT, "..", "260925_Renderbricks", "_CLAUDE_", "materials_blender", "02_Models")
-SHADOW = os.environ.get("BREAKBRICKS_SHADOW") or os.path.join(ROOT, "..", "_FORKS_", "LDCadShadowLibrary")
-CORRECTIONS = os.path.join(ROOT, "..", "260920_ldraw-corrections")
+    MAIN, "..", "260925_Renderbricks", "_CLAUDE_", "materials_blender", "02_Models")
+SHADOW = os.environ.get("BREAKBRICKS_SHADOW") or os.path.join(MAIN, "..", "_FORKS_", "LDCadShadowLibrary")
+CORRECTIONS = os.path.join(MAIN, "..", "260920_ldraw-corrections")
 LDRAW = os.environ.get("LDRAWDIR") or os.path.join(os.environ.get("PUBLIC", "/"), "Documents", "LDraw")
 DATA = os.path.join(ROOT, "breakbricks", "data")
 
