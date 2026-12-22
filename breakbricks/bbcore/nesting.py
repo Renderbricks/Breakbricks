@@ -146,9 +146,15 @@ class Nest:
         self._covers = _Pairs(list(under), whole)
         self._nested = _Pairs(nested, whole)
         self.member, self.see = masks(self._colour, self._nested.pairs)
+        # the pairs that still sit in each other, both ways round, and per part the partners it still sits in. Both
+        # are changed in place: the engine's filter holds this very set
+        self.inside = {pair for a, b in self._nested.pairs.tolist() for pair in ((a, b), (b, a))}
+        self.partners = [set() for _ in corners]
+        for a, b in self.inside:
+            self.partners[a].add(b)
 
     def look(self, pose):
-        """([(part, stud)] that came free, [part] whose member and see changed) with the parts at these poses"""
+        """([(part, stud)] that came free, [part] that came out of a partner) with the parts at these poses"""
         free, changed = [], set()
         keep = np.ones(len(self._covers.pairs), bool)
         for k, seen in self._covers.moved(pose):
@@ -170,6 +176,9 @@ class Nest:
             if self._apart(a, b, seen):
                 keep[k] = False
                 changed |= {a, b}
+                self.inside -= {(a, b), (b, a)}
+                self.partners[a].discard(b)
+                self.partners[b].discard(a)
         if changed:
             self._nested.keep(keep)
             self.member, self.see = masks(self._colour, self._nested.pairs)
