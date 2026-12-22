@@ -1,8 +1,9 @@
 """Parts that are one chunk to the end of a run are one rigid body: repair and smoothing move them as one."""
 import numpy as np
+import pytest
 from bbcore import flicker as F
 from bbcore import poses as P
-from bbcore.repair import rigid_groups
+from bbcore.repair import RepairSettings, repair, rigid_groups
 
 ARMS = (5.0, 60.0)
 BOX = np.array([[x, y, z] for x in (-4.0, 4) for y in (-4.0, 4) for z in (-4.0, 4)])
@@ -72,3 +73,50 @@ def test_rigid_groups():
 def test_what_is_no_rigid_body_leads_itself():
     p, record, radius = loose()
     assert rigid_groups(p, radius, record).tolist() == [0, 1, 2, 3]
+
+
+@pytest.mark.parametrize("smooth, shake", [(False, 0.0), (True, 0.0), (True, 0.002)])
+def test_parts_of_one_chunk_stay_rigid(smooth, shake):
+    p = swinging(shake=shake)
+    assert drift(p) < 1e-9
+    out = repair(p, p[0], RADIUS, RepairSettings(smooth=smooth), chunk_record(p))
+    assert (out != p).any() and (out[[0, -1]] == p[[0, -1]]).all()
+    assert drift(out) < 1e-6
+    if smooth:
+        assert F.trembles(out, chunk_record(p).corners).max() <= F.SMOOTH_MM
+
+
+def test_float32_runs_end_on_the_simulation_bit_for_bit():
+    p = swinging(kind=np.float32)
+    out = repair(p, p[0], RADIUS.astype(np.float32), RepairSettings(), chunk_record(p))
+    assert out.dtype == np.float32 and (out[[0, -1]] == p[[0, -1]]).all() and (out != p).any()
+    assert drift(out) < 1e-4
+    assert P.travel(out[-7:], RADIUS).max() == 0
+
+
+def test_a_group_is_still_only_as_a_whole():
+    """0.01 rad about the middle of the first part: 0.1 mm for it, 0.7 mm for the other one"""
+    turn = 0.01 * np.minimum(np.arange(40), 10) / 10
+    p = np.zeros((40, 2, 7))
+    p[:, :, 3], p[:, :, 6] = np.cos(turn / 2)[:, None], np.sin(turn / 2)[:, None]
+    p[:, 1, :3] = P.rotate(p[:, 1, 3:], np.array([[60.0, 0, 0]]))
+    out = repair(p, p[0], RADIUS, RepairSettings(smooth=False), chunk_record(p))
+    assert drift(out) < 1e-6 and (out[-1] == p[-1]).all()
+    alone = repair(p, p[0], RADIUS, RepairSettings(smooth=False))
+    assert (alone[:, 0] == p[0, 0]).all() and drift(alone) > 0.1
+
+
+def test_what_is_no_rigid_body_is_repaired_part_by_part():
+    p, record, radius = loose()
+    s = RepairSettings(smooth=False)
+    assert (repair(p, p[0], radius, s, record) == repair(p, p[0], radius, s)).all()
+
+
+def test_a_single_part_beside_a_group_is_repaired_as_ever():
+    p = np.concatenate([swinging(), swinging()[:, :1]], 1).astype(np.float32)
+    p[:, 2, 0] += 200
+    radius = np.full(3, 10.0, np.float32)
+    record = chunk_record(p, labels=[0, 0, 1])
+    for s in (RepairSettings(smooth=False), RepairSettings()):
+        alone = repair(p[:, 2:], p[0, 2:], radius[2:], s, chunk_record(p[:, 2:]))
+        assert (repair(p, p[0], radius, s, record)[:, 2:] == alone).all()

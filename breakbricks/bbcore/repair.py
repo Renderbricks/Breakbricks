@@ -1,8 +1,9 @@
 """Take the weaknesses of a simulation out of its poses.
 
-Parts that only tremble sit exactly on their rest pose. A part that has come to rest, or trembles without getting
-anywhere, is held on the pose the simulation ended with; what still rolls slowly in the last frames comes to rest
-there. The slide just before the rest can be shortened - in time, not in distance: every part still
+What is one chunk to the end of the run is one rigid body and is repaired as one: its parts never move against each
+other (rigid_groups). Parts that only tremble sit exactly on their rest pose. A part that has come to rest, or trembles
+without getting anywhere, is held on the pose the simulation ended with; what still rolls slowly in the last frames
+comes to rest there. The slide just before the rest can be shortened - in time, not in distance: every part still
 arrives where the simulation left it, because a pile is only stable in the poses that were simulated together
 (measured 14.12.2026: shortening the distance left up to half of the parts floating, _CLAUDE_/runs/261214_s04_repair).
 
@@ -154,28 +155,57 @@ def rigid_groups(poses, radius, record):
     return lead
 
 
+def _carry(out, poses, ref, parts):
+    """The other parts of a group follow the track of the part that leads them (out[:, ref]), as they stand to it in the
+    last frame. Where it stands as in the first or the last frame, so do they, bit for bit"""
+    track = out[:, ref].astype(float)
+    track[:, 3:] = P.unit(track[:, 3:])
+    home = poses[-1, ref].astype(float)
+    home[3:] = P.unit(home[3:])
+    for at in range(0, len(parts), flicker.BLOCK):
+        some = parts[at:at + flicker.BLOCK]
+        rel = P.relative(home, poses[-1, some].astype(float))
+        moved = P.compose(track[:, None], rel[None]).astype(out.dtype)
+        for frame in (0, -1):
+            moved[(out[:, ref] == poses[frame, ref]).all(1)] = poses[frame, some]
+        out[:, some] = moved
+
+
 def repair(poses, rest, radius, s, record=None):
     """A new array (frames, n, 7). rest: (n, 7) the poses of the unbroken model, radius: (n,) mm, record:
-    flicker.Record; without it flicker stays"""
+    flicker.Record; without it flicker stays and every part is repaired alone"""
     smooth = s.smooth and record is not None
+    lead = np.arange(poses.shape[1]) if record is None else rigid_groups(poses, radius, record)
     if smooth:
-        poses = flicker.smooth(poses, record)
+        poses = flicker.smooth(poses, record, groups=lead)
     out = poses.copy()
     last = len(poses) - 1
     off = np.linalg.norm(poses[..., :3] - rest[..., :3], axis=-1) + P.angle(poses[..., 3:], rest[..., 3:]) * radius
     still = off.max(0) < s.still_mm
-    out[:, still] = rest[still]
     v = P.travel(poses, radius)
     calm = calm_steps(poses, radius, s)
-    for i in np.flatnonzero(~still):
+    wide = radius.copy()
+    order = np.argsort(lead, kind="stable")
+    groups = [g for g in np.split(order, np.flatnonzero(np.diff(lead[order])) + 1) if len(g) > 1]
+    for parts in groups:                # a group is one body: as still, as calm and as fast as its parts together
+        ref = lead[parts[0]]
+        still[parts] = still[parts].all()
+        v[:, ref], calm[:, ref] = v[:, parts].max(1), calm[:, parts].all(1)
+        wide[ref] = (np.linalg.norm(poses[-1, parts, :3] - poses[-1, ref, :3], axis=1) + radius[parts]).max()
+    out[:, still] = rest[still]
+    for i in np.flatnonzero(~still & (lead == np.arange(len(lead)))):
         track, raw = out[:, i], poses[:, i]
         runs = _calm_runs(calm[:, i], s.rest_frames)
         for a, b in runs:
-            _hold(track, raw, a, b, radius[i])
+            _hold(track, raw, a, b, wide[i])
         if s.slide < 1 and runs and runs[-1][1] == last and runs[-1][0] > 0:
-            _hurry(track, raw, v[:, i], *runs[-1], radius[i], s)
+            _hurry(track, raw, v[:, i], *runs[-1], wide[i], s)
         elif not runs or runs[-1][1] != last:
-            _stop(track, raw, v[:, i], radius[i], s)
+            _stop(track, raw, v[:, i], wide[i], s)
+    for parts in groups:
+        ref = lead[parts[0]]
+        if not still[ref]:
+            _carry(out, poses, ref, parts[parts != ref])
     if smooth:                  # settling onto the pose of a rest can turn a part back twice, too
-        out = flicker.smooth(out, record)
+        out = flicker.smooth(out, record, groups=lead)
     return out
