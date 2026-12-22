@@ -17,6 +17,7 @@ from . import poses as P
 EASE_MM = 0.5                   # fastest correction per frame while a part settles onto the pose it is held on
 TREMBLE_MM, TREMBLE_STEPS = 2.5, 12     # so long within so little of one pose: the part trembles, it does not move
 END_STEPS = 24                  # a part still rolling slowly at the end gets this many frames to come to rest
+RIGID_MM = 0.01                 # parts of one chunk never move farther against each other: what does is no body
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,29 @@ def _stop(track, raw, v, radius, s):
     t = np.clip((at - mark[k]) / np.maximum(mark[k + 1] - mark[k], 1e-12), 0, 1)
     track[a + 1:a + steps + 1] = P.blend(raw[a + k], raw[a + k + 1], t)
     track[a + steps:] = raw[last]
+
+
+def rigid_groups(poses, radius, record):
+    """(n,) the part that leads every part: the widest of those in its chunk in the last frame. Chunks only split, so
+    these were one body all along, and the repair moves them as one. A part led by hand, one that stands at the end, and
+    a chunk whose parts did move against each other (RIGID_MM) lead themselves: they are repaired part by part"""
+    lead = np.arange(poses.shape[1])
+    label = np.where(record.dynamic[-1] & ~record.fixed, record.labels[-1], -1 - lead)
+    order = np.argsort(label, kind="stable")
+    for parts in np.split(order, np.flatnonzero(np.diff(label[order])) + 1):
+        if len(parts) < 2:
+            continue
+        ref = parts[np.argmax(radius[parts])]
+        first = poses[:, ref, None].astype(float)
+        for at in range(0, len(parts), flicker.BLOCK):
+            some = parts[at:at + flicker.BLOCK]
+            rel = P.relative(first, poses[:, some].astype(float))
+            turn = P.angle(rel[..., 3:], rel[0, :, 3:]) * radius[some]
+            if (np.linalg.norm(rel[..., :3] - rel[0, :, :3], axis=-1) + turn).max() > RIGID_MM:
+                break
+        else:
+            lead[parts] = ref
+    return lead
 
 
 def repair(poses, rest, radius, s, record=None):

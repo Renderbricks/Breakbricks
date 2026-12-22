@@ -2,6 +2,7 @@
 import numpy as np
 from bbcore import flicker as F
 from bbcore import poses as P
+from bbcore.repair import rigid_groups
 
 ARMS = (5.0, 60.0)
 BOX = np.array([[x, y, z] for x in (-4.0, 4) for y in (-4.0, 4) for z in (-4.0, 4)])
@@ -50,3 +51,24 @@ def test_the_second_pass_smooths_a_group_as_one_body():
     out = F.smooth(p, record, groups=np.array([1, 1, 2, 3, 4]))
     assert F.trembles(out, record.corners).max() <= F.SMOOTH_MM and drift(out) < 1e-9
     assert drift(F.smooth(p, record)) > 1e-4                    # alone, the far part leaves the near one
+
+
+def loose():
+    """Four parts: two with one label that do not move as one body, and a rigid pair one of which is led by hand"""
+    p = np.concatenate([swinging(), swinging()[:, ::-1]], 1)
+    p[:, 1, 0] += np.linspace(0, 3, len(p))
+    return p, chunk_record(p, labels=[0, 0, 1, 1], fixed=[3]), np.full(4, 10.0)
+
+
+def test_rigid_groups():
+    p = np.concatenate([swinging(), swinging()], 1)
+    radius = np.array([10.0, 12.0, 10.0, 10.0])
+    record = chunk_record(p, labels=[0, 0, 5, 5])
+    assert rigid_groups(p, radius, record).tolist() == [1, 1, 2, 2]         # the widest leads, else the first
+    record.dynamic[-1, 2:] = False
+    assert rigid_groups(p, radius, record).tolist() == [1, 1, 2, 3]         # what stands at the end
+
+
+def test_what_is_no_rigid_body_leads_itself():
+    p, record, radius = loose()
+    assert rigid_groups(p, radius, record).tolist() == [0, 1, 2, 3]
