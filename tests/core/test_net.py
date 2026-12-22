@@ -138,7 +138,7 @@ def test_with_fastened_and_round_trip(tmp_path):
     assert c.n_parts == 3
 
 
-RUN = os.path.join(local.ROOT, "_CLAUDE_", "runs", "261213_mb_connections", "results.jsonl")
+RUN = os.path.join(local.MAIN, "_CLAUDE_", "runs", "261213_mb_connections", "results.jsonl")
 
 
 @pytest.mark.models
