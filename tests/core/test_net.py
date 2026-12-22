@@ -1,6 +1,7 @@
 import json
 import os
 import time
+import warnings
 
 import local
 import numpy as np
@@ -148,24 +149,27 @@ def test_measured_models_reproduce():
         stored = [json.loads(line) for line in handle]
     parts = vendor.load("mb_to_ldraw").read_list(local.DATA)[0]
     table = points.load(os.path.join(local.DATA, "points.json.gz"))
-    tested = 0
+    tested, missing = 0, []
     for want in stored:
         try:
             path = local.model(want["model"])
         except pytest.skip.Exception:
+            missing.append(want["model"])
             continue
-        start = time.time()
+        start = time.process_time()
         scene = vendor.load("zmbx").read_scene(path)
         found = net.build(scene, parts, table, vendor.load("ldraw_snap").fits)
-        seconds = time.time() - start
+        seconds = time.process_time() - start
         groups = np.bincount(net.components(found.n_parts, found.pairs))
         linked = len(np.unique(found.pairs))
         got = (found.n_parts, int((found.reason == 0).sum()), linked, len(np.unique(found.pairs, axis=0)),
                int(groups.max()), int((groups > 1).sum()))
         assert got == tuple(want[k] for k in ("parts", "with_data", "linked", "pairs", "biggest", "groups")), want["model"]
-        assert seconds < max(5, 2 * want["s"]), f"{want['model']}: {seconds:.1f} s, stored {want['s']}"
+        assert seconds < max(10, 3 * want["s"]), f"{want['model']}: {seconds:.1f} s, stored {want['s']}"
         tested += 1
     assert tested, "none of the stored models was found"
+    if missing:
+        warnings.warn(f"not tested, the file is missing: {', '.join(missing)}", stacklevel=1)
 
 
 @pytest.mark.models

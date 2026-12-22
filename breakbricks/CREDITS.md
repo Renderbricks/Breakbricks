@@ -6,6 +6,7 @@ It stands on the work of others:
 
 - **Rapier**, the physics engine, by Dimforge (<https://rapier.rs>), shipped unmodified as the Python package
   `rapier3d` in `wheels/`. Apache License 2.0, text in `licenses/Apache-2.0.txt`.
+  The Rust packages compiled into it that have other licences (MIT, BSD, Zlib): `licenses/rapier3d-components.txt`.
 - **LDCad Shadow Library** by Roland Melkert and contributors
   (<https://github.com/RolandMelkert/LDCadShadowLibrary>): where bricks connect. CC BY-SA 4.0; what was derived from it
   and how is written in `data/NOTICE.md`.

@@ -1,6 +1,7 @@
 """Read the animated scene: control objects, obstacles and hand-animated parts, frame by frame, in sim space."""
 from dataclasses import dataclass, field
 
+import bpy
 import numpy as np
 
 from ..bbcore import poses as P
@@ -41,15 +42,15 @@ def obstacles(empty, scene):
 
 
 def switched_off(ob):
-    """Disabled in viewports: Blender does not work out where it is"""
-    return ob.hide_viewport or all(collection.hide_viewport for collection in ob.users_collection)
+    """Disabled in viewports or outside the view layer: Blender does not work out where it is"""
+    return bpy.context.view_layer.objects.get(ob.name) != ob or ob.hide_viewport or all(collection.hide_viewport for collection in ob.users_collection)
 
 
 def on(objects, notes):
     """Without the objects that are switched off; they are named"""
     for ob in objects:
         if switched_off(ob):
-            notes.append(f"{ob.name} is disabled in viewports and left out")
+            notes.append(f"{ob.name} is disabled in viewports or excluded from the view layer and left out")
     return [ob for ob in objects if not switched_off(ob)]
 
 
@@ -62,7 +63,7 @@ def sample(context, prepared, first, last):
     hand = {int(n): prepared.objects[n] for n in np.flatnonzero(bake.hand_layer(prepared.objects))}
     off = [ob.name for ob in hand.values() if switched_off(ob) and model_scene.animated(ob)]
     if off:
-        raise UserError(f"{off[0]} is moved by hand but disabled in viewports: its motion cannot be read")
+        raise UserError(f"{off[0]} is moved by hand but disabled in viewports or excluded from the view layer: its motion cannot be read")
     watched = [empty, *control, *block, *hand.values()]
     frames = last - first + 1
     seen = np.empty((frames, len(watched), 4, 4))
@@ -157,7 +158,7 @@ def _still(path):
 
 def mesh_shape(evaluated, world, middle):
     """The collision shape of a mesh in its own frame (its rotation and place taken out, its scale kept): flat ones
-    become a thick slab behind the side the model is on, convex ones a hull, all others their triangles"""
+    without holes and notches become a thick slab behind the side the model is on, convex ones a hull, all others their triangles"""
     from ..bbcore import engine_rapier
     mesh = evaluated.to_mesh()
     try:
@@ -177,6 +178,8 @@ def mesh_shape(evaluated, world, middle):
     axes = np.linalg.svd(points - centre, full_matrices=False)[2]
     reach = np.abs((points - centre) @ axes.T).max(0)
     if reach[2] < 0.01:                             # flat, mm
+        if _notched(points @ axes[:2].T, faces):    # a slab would fill its holes and notches
+            return "MESH", (points, faces)
         normal = axes[2]
         place = split_rigid(world[None])[0]
         if (middle - (place[:3, :3] @ centre + place[:3, 3])) @ (place[:3, :3] @ normal) > 0:
@@ -193,6 +196,24 @@ def mesh_shape(evaluated, world, middle):
                for k in range(0, len(middles), 1000)):
             return "HULL", points[np.unique(faces)]
     return "MESH", (points, faces)
+
+
+def _notched(flat, faces):
+    """Whether flat faces cover clearly less than the outline around all of them. flat: (n, 2)"""
+    a, b, c = (flat[faces[:, k]] for k in range(3))
+    covered = np.abs((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]).sum() / 2
+    rim = []
+    order = np.unique(flat[np.unique(faces)], axis=0)
+    for way in (order, order[::-1]):                # the lower, then the upper half of the convex outline
+        half = []
+        for p in way:
+            while len(half) > 1 and ((half[-1][0] - half[-2][0]) * (p[1] - half[-2][1])
+                                     - (half[-1][1] - half[-2][1]) * (p[0] - half[-2][0])) <= 0:
+                half.pop()
+            half.append(p)
+        rim += half[:-1]
+    x, y = np.array(rim).T
+    return covered < 0.99 * abs(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
 
 
 def _rim(points, plane):

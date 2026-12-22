@@ -303,10 +303,8 @@ def restore(empty, hand=False):
     parts = [ob for ob in scene.below(empty) if scene.ORDINAL in ob]
     parts = [ob for ob, keep in zip(parts, hand_layer(parts), strict=True) if hand or not keep]
     touched = [ob for ob in parts if scene.REST in ob or scene.animated(ob)]
-    for ob in touched:
-        if scene.REST not in ob and scene.animated(ob):
-            continue                            # never ours: its animation is not ours to delete
-        if LOCKED in ob:
+    for ob in parts:
+        if LOCKED in ob and (scene.REST in ob or not scene.animated(ob)):
             del ob[LOCKED]
     clear(touched)
     empty.breakbricks.result = ""

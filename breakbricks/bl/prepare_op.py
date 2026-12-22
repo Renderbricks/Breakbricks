@@ -101,6 +101,9 @@ def work(context, empty):
         raise
     with open(os.path.join(fresh, "model.json"), encoding="utf-8") as handle:
         info = json.load(handle)
+    info["owner"] = os.path.basename(bpy.data.filepath), empty.name
+    with open(os.path.join(fresh, "model.json"), "w", encoding="utf-8") as handle:
+        json.dump(info, handle)
     np.savez(os.path.join(fresh, "request.npz"), local=local, empty=world)
     for name in ("net.npz", "shapes.npz", "request.npz", "model.json"):
         os.replace(os.path.join(fresh, name), os.path.join(folder, name))
