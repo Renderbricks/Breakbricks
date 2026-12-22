@@ -1,9 +1,11 @@
 """What sits in what while the model is whole: studs under the parts that cover them, and parts that reach into each
 other. Neither may push before it has come free.
 
-Covered studs are simply not there (covers). Parts that overlap wear a colour, one of 30 bits of the engine's collision
-groups, and leave out the colours of their partners (colour, masks). Two strangers may then be blind for each other, too,
-but only while one of them still sits in its partner; colour() keeps such pairs few and blind() counts them."""
+Covered studs are simply not there (covers). Parts that reach into each other are pairs the engine does not let meet
+until they have come apart (Nest.inside; engine_rapier._Partners). Until 0.3.6 they wore colours instead, 30 bits of the
+engine's collision groups (colour, masks), and strangers that shared a colour with a partner were blind for each other
+(blind). Colours and their count are still written with a prepared model, so that its files stay valid; nothing reads
+them."""
 import numpy as np
 
 from . import poses as P

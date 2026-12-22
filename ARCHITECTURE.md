@@ -45,7 +45,8 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
   chunk is split and its children keep the motion they had at their own centre. `Bonds` holds which connections are open
   and records every break. After every step `Impact.look` reads the knocks and opens what they ask too much of.
 - **Repair** (`bbcore/repair.py`, `flicker.py`): on plain pose arrays. Flicker is smoothed, standing parts are pinned, rest
-  is held, the slow slide before it is shortened in time. Every part ends where the simulation ended.
+  is held, the slow slide before it is shortened in time. Every part ends where the simulation ended. What is one chunk
+  to the end of the run is repaired as one body: its parts never move against each other.
 - **Bake** (`bl/bake.py`): one Action per model with one slot per moving part, keys only while it moves. A fingerprint
   of the keys tells hand-edited parts, which are then locked and lead the simulation instead of following it.
 
@@ -96,13 +97,24 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
   step, at most *Push strength* times the body's weight (`RapierEngine._push`). An endlessly strong one presses parts into
   each other, and that trembles. What does not follow is mostly pressed onto what stands below it; after a few steps it is
   pushed level and a little up instead (`_out_of_the_way`), or the control would pass through it.
-- **Colours for parts that sit in each other.** Such pairs leave out each other's bit of the engine's 32 collision groups;
-  30 are left for them. On large models strangers may share a colour with a partner and stay blind for each other until
-  the partner is free (`nesting.blind` counts them; `model.json`).
+- **A filter for parts that sit in each other.** Rapier asks `engine_rapier._Partners` about every pair of colliders one
+  of which carries the flag for it; pairs that still sit in each other (`Nest.inside`) do not meet, all others do. A part
+  carries the flag only while it sits in a partner it could meet: one in another body, one of the two moving. Asked about
+  every part with a partner, the Pet Shop took 53 s instead of 28 (2.9 million calls into Python); so it is 0.5 million
+  and no slower. Obstacles carry a `user_data` no part has, or the filter would take them for part 0. Until 0.3.6 such
+  pairs wore one of 30 colours of the collision groups, and on large models strangers that shared a colour with a partner
+  fell through each other (Pet Shop: 108 pairs). `colour` and `blind` are still written, so that prepared models stay
+  valid; nothing reads them.
+- **What stays one chunk is repaired as one body.** Chunks only split, so the parts of one chunk in the last frame were
+  one rigid body all along (`repair.rigid_groups` checks that on the raw poses; hand-led parts and what fails are
+  repaired alone). Rest, slide and stop are decided once, on the track of the widest part, with the measures of the
+  group: as still, as calm and as fast as its parts together; the others follow that track (`_carry`), and the second
+  pass of the smoothing averages the group as one body. Decided per part, a part near the pivot of a turning chunk came
+  to rest before its neighbour: 201 connected pairs of the Pet Shop moved more than 1 mm against each other, up to 7.4 mm.
 - **Calm** comes from several measured choices together (`EngineSettings`): no reused contacts, eight solver iterations,
   simplified round pieces, a brake for bodies that rock on the spot, a limit for turning (small parts whirl like
-  flicker), then the smoothing of whole chunks, each as one body. Judge a change over several ways of the ball, never by
-  one run: single runs differ threefold (`tests/blender/test_acceptance.py`).
+  flicker), then the smoothing of whole chunks, each as one body, and of what stays together to the end. Judge a change
+  over several ways of the ball, never by one run: single runs differ threefold (`tests/blender/test_acceptance.py`).
 - **No half-space as the floor:** hulls pass through Rapier's; flat obstacles are thick slabs.
 - **Child processes** for both long jobs: Blender stays usable and Esc always works. `bl/job.py` drives them; an operator
   is a generator that runs from a timer, or straight through in background mode. They report through

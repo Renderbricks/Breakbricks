@@ -57,8 +57,8 @@ class Shapes:
     stud_part: np.ndarray       # (s,) int32
     cover: np.ndarray           # (c, 3) int32: part, number of its stud, the part that covers it
     nested: np.ndarray          # (p, 2) int32: parts that reach into each other
-    colour: np.ndarray          # (n,) int8: nesting.colour
-    blind: int                  # nesting.blind
+    colour: np.ndarray          # (n,) int8: nesting.colour; written for the files, not read since 0.3.7
+    blind: int                  # nesting.blind; written for the files, not read since 0.3.7
     sample_points: np.ndarray   # (q, 3) float32: points on the surface, to find out what hits the part
     sample_first: np.ndarray    # (n + 1,)
     centre: np.ndarray          # (n, 3) model space mm
