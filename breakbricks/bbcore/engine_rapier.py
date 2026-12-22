@@ -153,7 +153,7 @@ class RapierEngine:
         p.normalized_max_corrective_velocity = settings.max_corrective_velocity
         self._shapes, self._mass, self._pose = {}, {}, np.empty((0, 7))     # shapes: [(piece, share of the mass)]
         self._corners, self._planes, self._studs, self._radius, self._led_parts = {}, {}, {}, {}, set()
-        self._nest = None
+        self._nest, self._home = None, {}
         self._stud = self._collider(("HULL", nesting.STUD_HULL), "a stud").build().shape
         self._bodies = {}                           # number -> (handle, parts, kind, local poses)
         self._owner = {}                            # part -> number
@@ -218,6 +218,7 @@ class RapierEngine:
             self._corners, self._planes, self._studs)), nested, colour, cover, whole)
         self._nest.look(self._pose)                 # a run may start with parts elsewhere
         self.world.physics_hooks = _Partners(self._nest.inside)
+        self._asked = np.zeros(n, bool)             # per part: its colliders carry the flag for the filter
 
     def add_collider(self, key, shape, pose, moving, strength=0.0):
         if strength > 0 and shape[0] == "MESH":
@@ -258,6 +259,7 @@ class RapierEngine:
             # standing and led parts: a body each
             kind = _LED if part in self._led_parts else _MOVES if dynamic[part] else _STANDS
             wanted.setdefault((kind, int(labels[part]) if kind == _MOVES else part), []).append(part)
+        self._home = {part: key for key, parts in wanted.items() for part in parts}     # (kind, chunk or part)
         old, kept = self._bodies, set()
         self._bodies, motion = {}, {}
         for (kind, _), parts in wanted.items():
@@ -300,12 +302,19 @@ class RapierEngine:
 
     def frame_done(self):
         pose = self.part_poses()
-        free, _ = self._nest.look(pose)
+        free, changed = self._nest.look(pose)
         for part, stud in free:
             handle, parts, _, local = self._bodies[self._owner[part]]
             made = self.world.add_collider(self._stud_on(part, stud, local[parts.index(part)]), handle)
             if self._ear is not None:
                 self._seats[made] = part, nesting.stud_pose(self._studs[part][stud])
+        for part in changed:
+            if self._asked[part] and not self._meets_a_partner(part):
+                self._asked[part] = False
+                for handle in self.world.rigid_bodies[self._bodies[self._owner[part]][0]].colliders:
+                    collider = self.world.colliders[handle]
+                    if collider.user_data == part:
+                        collider.active_hooks = R.ActiveHooks.NONE
         for handle in self._handles:
             self._slow_down(self.world.rigid_bodies[handle])
         self._brake(pose)
@@ -478,6 +487,7 @@ class RapierEngine:
 
     # -- bodies ---------------------------------------------------------------------------------------------------
     def _add(self, parts, kind, motion):
+        self._asked[parts] = [self._meets_a_partner(part) for part in parts]
         pose = self._pose[parts]
         mass = np.array([self._mass[p] for p in parts])
         origin = np.array([0, 0, 0, 1.0, 0, 0, 0])
@@ -522,11 +532,19 @@ class RapierEngine:
         place = P.compose(at, nesting.stud_pose(self._studs[part][stud]))
         return self._skin(R.Collider.new(self._stud).position(self._place(place)).density(0.0), part)
 
+    def _meets_a_partner(self, part):
+        """Whether a part still sits in a partner it could meet: one in another body, one of the two moving. Only then
+        the filter has to be asked about it. Rapier asks where either collider of a pair carries the flag, and what
+        newly can meet has a new body on one side at least: so the colliders of bodies that stay need no visit"""
+        home = self._home[part]
+        return any(self._home[other] != home and _MOVES in (home[0], self._home[other][0])
+                   for other in self._nest.partners[part])
+
     def _skin(self, collider, part):
         if self._ear is not None:
             collider = collider.active_events(R.ActiveEvents.CONTACT_FORCE_EVENTS).contact_force_event_threshold(
                 self._quiet)
-        if self._nest.partners[part]:
+        if self._asked[part]:
             collider = collider.active_hooks(R.ActiveHooks.FILTER_CONTACT_PAIRS)
         return collider.friction(self.friction).restitution(self.s.restitution).collision_groups(_PART).user_data(part)
 
@@ -564,6 +582,15 @@ class RapierEngine:
             self._pose[self._who] = P.compose(parent[self._of], self._local)
 
     # -- for tests ------------------------------------------------------------------------------------------------
+    def asked(self, part):
+        """Whether the filter is asked about the colliders of this part: all of them, or none"""
+        colliders = self.world.colliders
+        flags = {colliders[handle].active_hooks.contains(R.ActiveHooks.FILTER_CONTACT_PAIRS)
+                 for handle in self.world.rigid_bodies[self._bodies[self._owner[part]][0]].colliders
+                 if colliders[handle].user_data == part}
+        assert len(flags) == 1
+        return flags.pop()
+
     def asleep(self, part):
         return self.world.rigid_bodies[self._bodies[self._owner[part]][0]].is_sleeping
 

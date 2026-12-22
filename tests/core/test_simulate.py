@@ -490,3 +490,20 @@ def test_an_error_in_the_filter_ends_the_run(monkeypatch):
     job = setup([[0, 0, 0], [0, 0, 7.6]], frames=4, colliders=[], gravity=0, nested=[[0, 1]])
     with pytest.raises(KeyError, match="no such part"):
         simulate(job, plan_of(job))
+
+
+def test_the_filter_is_asked_only_about_parts_that_can_meet_a_partner():
+    """0 and 1 sit in each other and stand, 2 and 3 are one chunk; then 1 is let go, and 0 is led 35 mm away"""
+    from bbcore.engine_rapier import RapierEngine
+    path = np.tile([0, 0, 0, 1.0, 0, 0, 0], (21, 1))
+    path[:, 0] = np.clip(np.arange(21) - 8, 0, 10) * 3.5
+    places = [[0, 0, 0], [0, 0, 7.6], [200, 0, 0], [200, 0, 7.6]]
+    job = setup(places, frames=21, colliders=[], gravity=0, nested=[[0, 1], [2, 3]], driven={0: path})
+    engine = RapierEngine(EngineSettings(), job.gravity, job.time_scale / (job.fps * job.substeps), job.friction)
+    plan, seen = plan_of(job, pairs=[[2, 3]], frames=[NEVER], anchored=[0, 1], until=[NEVER, 5, 0, 0]), []
+    out, _ = S.run(job, Bonds(plan, job.frame_start), engine,
+                   progress=lambda *_: seen.append([engine.asked(part) for part in range(4)]))
+    assert seen[0] == [False] * 4                               # both stand, or are one body
+    assert seen[6] == [False, True, False, False]               # the body of 0 stayed: asking about 1 is enough
+    assert seen[-1] == [False] * 4                              # apart
+    assert np.abs(out[8, 1] - job.rest[1]).max() < 1e-3         # let go, 1 was not pushed out of 0
