@@ -461,3 +461,49 @@ def test_files_of_another_format_are_outdated(tmp_path):
     for load in (S.load_raw, S.load_job):
         with pytest.raises(S.Outdated):
             load(tmp_path / "old.npz")
+
+
+def test_a_stranger_meets_a_part_that_sits_in_another():
+    """A and B sit in each other and stand, C and D sit in each other and fall on B. With colours C had the one of A,
+    which B did not see: C fell through B until it lay on A (Pet Shop, 0.3.6)"""
+    places = [[0, 0, 0], [0, 0, 7.6], [1, 0.5, 40], [1, 0.5, 47.6]]
+    job = setup(places, colliders=[], nested=[[0, 1], [2, 3]])
+    job = replace(job, colour=np.array([0, 1, 0, 1], np.int8))
+    out, _ = simulate(job, plan_of(job, pairs=[[2, 3]], frames=[NEVER], anchored=[0, 1]))
+    assert abs(out[-1, 2, 2] - (7.6 + 2 * BRICK[2])) < 0.3
+
+
+def test_the_floor_holds_a_part_whose_partner_is_part_0():
+    """An obstacle is no part: the engine's own user_data, 0, must not make it part 0 for the filter"""
+    job = setup([[0, 0, 30 + 7.6], [0, 0, 30]], nested=[[0, 1]])
+    out, _ = simulate(job, plan_of(job, pairs=[[0, 1]], frames=[NEVER]))
+    assert abs(out[-1, 1, 2] - BRICK[2]) < 0.3
+
+
+def test_an_error_in_the_filter_ends_the_run(monkeypatch):
+    from bbcore import engine_rapier
+
+    class Broken(engine_rapier._Partners):
+        def filter_contact_pair(self, ctx):
+            raise KeyError("no such part")
+    monkeypatch.setattr(engine_rapier, "_Partners", Broken)
+    job = setup([[0, 0, 0], [0, 0, 7.6]], frames=4, colliders=[], gravity=0, nested=[[0, 1]])
+    with pytest.raises(KeyError, match="no such part"):
+        simulate(job, plan_of(job))
+
+
+def test_the_filter_is_asked_only_about_parts_that_can_meet_a_partner():
+    """0 and 1 sit in each other and stand, 2 and 3 are one chunk; then 1 is let go, and 0 is led 35 mm away"""
+    from bbcore.engine_rapier import RapierEngine
+    path = np.tile([0, 0, 0, 1.0, 0, 0, 0], (21, 1))
+    path[:, 0] = np.clip(np.arange(21) - 8, 0, 10) * 3.5
+    places = [[0, 0, 0], [0, 0, 7.6], [200, 0, 0], [200, 0, 7.6]]
+    job = setup(places, frames=21, colliders=[], gravity=0, nested=[[0, 1], [2, 3]], driven={0: path})
+    engine = RapierEngine(EngineSettings(), job.gravity, job.time_scale / (job.fps * job.substeps), job.friction)
+    plan, seen = plan_of(job, pairs=[[2, 3]], frames=[NEVER], anchored=[0, 1], until=[NEVER, 5, 0, 0]), []
+    out, _ = S.run(job, Bonds(plan, job.frame_start), engine,
+                   progress=lambda *_: seen.append([engine.asked(part) for part in range(4)]))
+    assert seen[0] == [False] * 4                               # both stand, or are one body
+    assert seen[6] == [False, True, False, False]               # the body of 0 stayed: asking about 1 is enough
+    assert seen[-1] == [False] * 4                              # apart
+    assert np.abs(out[8, 1] - job.rest[1]).max() < 1e-3         # let go, 1 was not pushed out of 0

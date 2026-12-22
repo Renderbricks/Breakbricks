@@ -4,7 +4,7 @@ Breaks LEGO models in Blender where they are really connected: studs, pins, axle
 of the whole model bursting into loose parts. You decide where and when, and you keep what comes out as ordinary
 keyframes.
 
-**State:** 0.3.6, in development, not released. For models from **Mecabricks** (`.zmbx`) and **LDraw** (`.ldr`, `.mpd`).
+**State:** 0.3.7, in development, not released. For models from **Mecabricks** (`.zmbx`) and **LDraw** (`.ldr`, `.mpd`).
 Suggested by Crow on the Renderbricks Discord (12 December 2026).
 
 ## What it does

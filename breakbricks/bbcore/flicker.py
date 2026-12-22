@@ -64,10 +64,11 @@ def _average(a, b, c, chunk):
     return np.where(((a == b) & (b == c)).all(1, keepdims=True), b, out)        # what rests stays, bit for bit
 
 
-def smooth(poses, record, rounds=ROUNDS, least=SMOOTH_MM):
+def smooth(poses, record, rounds=ROUNDS, least=SMOOTH_MM, groups=None):
     """A new array: where a part flickers its whole chunk is averaged over three frames, again and again until it is
-    calm. What flickers even then shakes against its chunk, as the repair may leave it, and is averaged alone. All else,
-    the first and the last frame stay bit for bit."""
+    calm. What flickers even then shakes against its chunk, as the repair may leave it, and is averaged alone, or with
+    the parts that carry its number in groups (n,): repair.rigid_groups. All else, the first and the last frame stay
+    bit for bit."""
     out = poses.copy()
     frames, n = poses.shape[:2]
     if frames < 4:
@@ -75,8 +76,9 @@ def smooth(poses, record, rounds=ROUNDS, least=SMOOTH_MM):
     free = record.dynamic & ~record.fixed
     free[[0, -1]] = False
     look = np.flatnonzero(free.any(0))
+    alone = (np.arange(n) if groups is None else np.asarray(groups))[None]
     for turn in range(2 * rounds):
-        together = record.labels if turn < rounds else np.arange(n)[None]
+        together = record.labels if turn < rounds else alone
         key = together.astype(np.int64) + (n + 1) * np.arange(frames)[:, None]       # one number per frame and chunk
         if turn == rounds:
             look = np.flatnonzero(free.any(0))

@@ -1,9 +1,11 @@
 """What sits in what while the model is whole: studs under the parts that cover them, and parts that reach into each
 other. Neither may push before it has come free.
 
-Covered studs are simply not there (covers). Parts that overlap wear a colour, one of 30 bits of the engine's collision
-groups, and leave out the colours of their partners (colour, masks). Two strangers may then be blind for each other, too,
-but only while one of them still sits in its partner; colour() keeps such pairs few and blind() counts them."""
+Covered studs are simply not there (covers). Parts that reach into each other are pairs the engine does not let meet
+until they have come apart (Nest.inside; engine_rapier._Partners). Until 0.3.6 they wore colours instead, 30 bits of the
+engine's collision groups (colour, masks), and strangers that shared a colour with a partner were blind for each other
+(blind). Colours and their count are still written with a prepared model, so that its files stay valid; nothing reads
+them."""
 import numpy as np
 
 from . import poses as P
@@ -132,9 +134,9 @@ class Nest:
     DEEP = 0.03                             # mm: a stud with no point deeper in the other part is free
 
     def __init__(self, corners, planes, studs, nested, colour, cover, whole):
-        """corners, planes: per part its pieces, in the part's frame; studs: per part (s, 6); nested, colour, cover: as
-        above; whole: (n, 7) poses in which they were found"""
-        self._corners, self._planes, self._studs, self._colour = corners, planes, studs, np.asarray(colour)
+        """corners, planes: per part its pieces, in the part's frame; studs: per part (s, 6); nested, cover: as above;
+        colour: no longer used, the files still carry it; whole: (n, 7) poses in which they were found"""
+        self._corners, self._planes, self._studs = corners, planes, studs
         self.covered = [np.zeros(len(s), np.int64) for s in studs]      # by how many parts
         under = {}
         for part, stud, other in np.asarray(cover).tolist():
@@ -145,10 +147,15 @@ class Nest:
                        for (part, _), numbers in under.items()]
         self._covers = _Pairs(list(under), whole)
         self._nested = _Pairs(nested, whole)
-        self.member, self.see = masks(self._colour, self._nested.pairs)
+        # the pairs that still sit in each other, both ways round, and per part the partners it still sits in. Both
+        # are changed in place: the engine's filter holds this very set
+        self.inside = {pair for a, b in self._nested.pairs.tolist() for pair in ((a, b), (b, a))}
+        self.partners = [set() for _ in corners]
+        for a, b in self.inside:
+            self.partners[a].add(b)
 
     def look(self, pose):
-        """([(part, stud)] that came free, [part] whose member and see changed) with the parts at these poses"""
+        """([(part, stud)] that came free, [part] that came out of a partner) with the parts at these poses"""
         free, changed = [], set()
         keep = np.ones(len(self._covers.pairs), bool)
         for k, seen in self._covers.moved(pose):
@@ -170,9 +177,11 @@ class Nest:
             if self._apart(a, b, seen):
                 keep[k] = False
                 changed |= {a, b}
+                self.inside -= {(a, b), (b, a)}
+                self.partners[a].discard(b)
+                self.partners[b].discard(a)
         if changed:
             self._nested.keep(keep)
-            self.member, self.see = masks(self._colour, self._nested.pairs)
         return sorted(free), sorted(changed)
 
     def _sits(self, rings, other_pose, other):

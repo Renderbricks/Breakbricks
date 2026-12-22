@@ -111,3 +111,17 @@ def test_a_model_without_studs():
     found = nesting.covers(np.empty((0, 6)), np.empty(0, int), [walls(box((8, 3, 8)))], np.array([0]),
                            *boxes([box((8, 3, 8))]))
     assert found.shape == (0, 3)
+
+
+def test_the_nest_knows_who_still_sits_in_whom():
+    a, home = box((10, 10, 10)), np.tile([0, 0, 0, 1.0, 0, 0, 0], (3, 1))
+    home[1, 0], home[2, 0] = 8, 16                              # 0 in 1 and 1 in 2, by 2 mm each
+    nest = nesting.Nest([[a]] * 3, [[walls(a)]] * 3, [np.empty((0, 6))] * 3, np.array([[0, 1], [1, 2]]),
+                        np.full(3, -1), np.empty((0, 3), int), home)
+    inside = nest.inside
+    assert inside == {(0, 1), (1, 0), (1, 2), (2, 1)} and nest.partners == [{1}, {0, 2}, {1}]
+    assert nest.look(home) == ([], [])
+    away = home.copy()
+    away[2, 0] = 40
+    assert nest.look(away) == ([], [1, 2])
+    assert nest.inside is inside and inside == {(0, 1), (1, 0)} and nest.partners == [{1}, {0}, set()]
