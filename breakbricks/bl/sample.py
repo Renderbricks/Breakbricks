@@ -43,14 +43,16 @@ def obstacles(empty, scene):
 
 def switched_off(ob):
     """Disabled in viewports or outside the view layer: Blender does not work out where it is"""
-    return bpy.context.view_layer.objects.get(ob.name) != ob or ob.hide_viewport or all(collection.hide_viewport for collection in ob.users_collection)
+    if bpy.context.view_layer.objects.get(ob.name) != ob:
+        return True
+    return ob.hide_viewport or all(collection.hide_viewport for collection in ob.users_collection)
 
 
 def on(objects, notes):
     """Without the objects that are switched off; they are named"""
     for ob in objects:
         if switched_off(ob):
-            notes.append(f"{ob.name} is disabled in viewports or excluded from the view layer and left out")
+            notes.append(f"{ob.name} is disabled in viewports or not in the view layer and left out")
     return [ob for ob in objects if not switched_off(ob)]
 
 
@@ -63,7 +65,8 @@ def sample(context, prepared, first, last):
     hand = {int(n): prepared.objects[n] for n in np.flatnonzero(bake.hand_layer(prepared.objects))}
     off = [ob.name for ob in hand.values() if switched_off(ob) and model_scene.animated(ob)]
     if off:
-        raise UserError(f"{off[0]} is moved by hand but disabled in viewports or excluded from the view layer: its motion cannot be read")
+        raise UserError(f"{off[0]} is moved by hand but disabled in viewports or not in the view layer: "
+                        "its motion cannot be read")
     watched = [empty, *control, *block, *hand.values()]
     frames = last - first + 1
     seen = np.empty((frames, len(watched), 4, 4))
