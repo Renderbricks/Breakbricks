@@ -1,6 +1,7 @@
 """LDraw models came with 0.3.5. What the simulation of a Mecabricks model is fed stays bit for bit that of 0.3.0.
-Its result changed with 0.3.7: the contact filter per pair (engine_rapier._Partners) takes the run another way from frame
-23 on, with no stranger in another and nothing worse in the acceptance numbers (_CLAUDE_/runs/261222_pet_037/galaxy)."""
+Its result changed with 0.3.7: the contact filter per pair (engine_rapier._Partners) takes the run another way from
+frame 23 on, with no stranger in another and nothing worse in the acceptance numbers
+(_CLAUDE_/runs/261222_pet_037/galaxy)."""
 import os
 
 import bpy
