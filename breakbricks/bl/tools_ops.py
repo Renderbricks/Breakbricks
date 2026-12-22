@@ -301,7 +301,8 @@ class BREAKBRICKS_OT_lock(PartOperator, bpy.types.Operator):
 
 
 class BREAKBRICKS_OT_unlock(PartOperator, bpy.types.Operator):
-    """Give the selected parts back to the simulation: the next one replaces their keyframes"""
+    """Give the selected parts back to the simulation: the next one replaces the keyframes Breakbricks wrote. Parts with
+    keyframes you made yourself go on moving by them"""
     bl_idname = "breakbricks.unlock"
     bl_label = "Unlock"
     bl_options = {"REGISTER", "UNDO"}

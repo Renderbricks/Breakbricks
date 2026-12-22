@@ -168,21 +168,47 @@ def folder_of(empty, create=False):
     return path
 
 
+def owner_of(name):
+    """(.blend, Empty) that a folder beside the file was last prepared for, by name; ("", "") if an older Breakbricks
+    did not note it, None if there is no prepared data"""
+    path = os.path.normpath(bpy.path.abspath("//breakbricks/" + name))
+    try:
+        with open(os.path.join(path, "model.json"), encoding="utf-8") as handle:
+            return tuple(json.load(handle).get("owner", ("", "")))
+    except (OSError, ValueError):
+        return None
+
+
 def name_folder(empty):
-    """Give a model a folder name that no other model of the file uses"""
-    taken = {ob.breakbricks.folder for ob in bpy.data.objects if ob != empty and ob.type == "EMPTY"}
-    name = empty.breakbricks.folder or bpy.path.clean_name(empty.name)
+    """Give a model a folder name that no other model of this file uses, nor one of another .blend beside it. Windows
+    and macOS do not tell large from small letters in it"""
+    others = [ob for ob in bpy.data.objects if ob != empty and ob.type == "EMPTY"]
+    taken = {ob.breakbricks.folder.lower() for ob in others}
+    had = empty.breakbricks.folder
+
+    def free(name):
+        if name.lower() in taken:
+            return False
+        owner = owner_of(name)
+        if owner is None or owner[0] == os.path.basename(bpy.data.filepath):
+            return True
+        return not owner[0] and name == had         # noted by nobody: ours if the model says so
+    name = had or bpy.path.clean_name(empty.name)
     base, k = name, 1
-    while name in taken:
+    while not free(name):
         k += 1
         name = f"{base}_{k}"
     empty.breakbricks.folder = name
 
 
 def original_of(empty):
-    """The model a copy shares its folder with, or None. Blender numbers copies, so the original's name is shorter"""
+    """The model a copy shares its folder with, or None. Prepare noted whose data it is; if that name is gone, the
+    shortest one counts: Blender numbers copies"""
     same = [ob for ob in bpy.data.objects if ob.type == "EMPTY" and ob.breakbricks.folder == empty.breakbricks.folder]
-    first = min(same, key=lambda ob: (len(ob.name), ob.name))
+    if len(same) < 2:
+        return None
+    noted = (owner_of(empty.breakbricks.folder) or ("", ""))[1]
+    first = min(same, key=lambda ob: (ob.name != noted, len(ob.name), ob.name))
     return first if first != empty else None
 
 

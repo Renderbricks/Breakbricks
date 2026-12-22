@@ -55,6 +55,12 @@ class BREAKBRICKS_PT_main(bpy.types.Panel):
                 draw(layout.box(), context, empty, settings)
 
 
+def moved_line(found):
+    """What Prepare says about parts that do not stand where the .zmbx file has them, "" if there are none"""
+    many = found.get("moved", 0)
+    return f"{many} part{'s' if many > 1 else ''} stood elsewhere than in the file" if many else ""
+
+
 def _model(box, empty, settings):
     box.label(text=f"Model: {empty.name}", icon="OUTLINER_OB_EMPTY")
     if not bpy.data.filepath:
@@ -77,6 +83,8 @@ def _model(box, empty, settings):
     if found["left_out"]:
         column.label(text=f"{found['left_out']} objects are " + ("no LDraw parts" if ldraw else "not from this file"),
                      icon="ERROR")
+    if moved_line(found):
+        column.label(text=moved_line(found), icon="INFO")
     box.prop(settings, "auto_fasten")
     box.operator("breakbricks.select_loose")
     column = box.column(align=True)
