@@ -9,6 +9,8 @@ from . import nesting
 from . import poses as P
 
 _OBSTACLE = R.InteractionGroups(R.Group(1 << nesting.OBSTACLE), R.Group(nesting.ALL))
+_PART = R.InteractionGroups(R.Group(1 << nesting.PLAIN), R.Group(nesting.ALL))
+_NO_PART = 1 << 40          # user_data of what is no part: the engine's own 0 would be part 0 to the filter
 _NOBODY = R.InteractionGroups(R.Group(0), R.Group(0))
 _AT_HOME = np.array([0, 0, 0, 1.0, 0, 0, 0])
 _STANDS, _MOVES, _LED = 0, 1, 2         # kinds of bodies that hold parts
@@ -99,6 +101,23 @@ def contacts(hulls, reach):
     return np.array(pairs, np.int64)[order], np.array(depth)[order], np.array(normal)[order]
 
 
+class _Partners:
+    """The engine asks it about every pair of colliders one of which carries the flag for it (_skin): two parts that
+    still sit in each other do not meet, all others do. Once per pair and step, so it does as little as it can"""
+
+    def __init__(self, inside):
+        self._inside, self._meet, self._part = inside, R.SolverFlags.COMPUTE_IMPULSES, {}
+
+    def filter_contact_pair(self, ctx):
+        part, one, two = self._part, ctx.collider1, ctx.collider2
+        a, b = part.get(one), part.get(two)
+        if a is None:
+            a = part[one] = ctx.colliders[one].user_data
+        if b is None:
+            b = part[two] = ctx.colliders[two].user_data
+        return None if (a, b) in self._inside else self._meet
+
+
 @dataclass
 class _Pusher:
     """A control object: it meets everything and takes nothing back"""
@@ -125,6 +144,7 @@ class RapierEngine:
         self._weight = float(np.linalg.norm(gravity)) * self.k         # what strength is counted in
         self._up = -np.asarray(gravity, float) / max(float(np.linalg.norm(gravity)), 1e-12)
         self.world = R.PhysicsWorld(gravity=tuple(np.asarray(gravity, float) * self.k))
+        self.world.event_error_policy = "defer"     # an error in _Partners is raised by the step it happened in
         p = self.world.integration_parameters
         p.dt, p.num_solver_iterations, p.length_unit = dt, settings.solver_iterations, settings.length_unit
         p.contact_recycling = settings.contact_recycling
@@ -197,12 +217,13 @@ class RapierEngine:
         self._nest = nesting.Nest(*([some.get(i, ()) for i in range(n)] for some in (
             self._corners, self._planes, self._studs)), nested, colour, cover, whole)
         self._nest.look(self._pose)                 # a run may start with parts elsewhere
+        self.world.physics_hooks = _Partners(self._nest.inside)
 
     def add_collider(self, key, shape, pose, moving, strength=0.0):
         if strength > 0 and shape[0] == "MESH":
             raise ValueError(f"collider {key} is a mesh and cannot push with limited strength")
         kind = R.RigidBody.kinematic_position_based() if moving or strength > 0 else R.RigidBody.fixed()
-        made = self._collider(shape, f"collider {key}").collision_groups(_OBSTACLE)
+        made = self._collider(shape, f"collider {key}").collision_groups(_OBSTACLE).user_data(_NO_PART)
         if strength > 0:
             made = made.solver_groups(_NOBODY)      # its contacts are found, but do nothing
         pose = np.asarray(pose, float)
@@ -279,18 +300,12 @@ class RapierEngine:
 
     def frame_done(self):
         pose = self.part_poses()
-        free, changed = self._nest.look(pose)
+        free, _ = self._nest.look(pose)
         for part, stud in free:
             handle, parts, _, local = self._bodies[self._owner[part]]
             made = self.world.add_collider(self._stud_on(part, stud, local[parts.index(part)]), handle)
             if self._ear is not None:
                 self._seats[made] = part, nesting.stud_pose(self._studs[part][stud])
-        for part in changed:
-            groups = self._groups(part)
-            for handle in self.world.rigid_bodies[self._bodies[self._owner[part]][0]].colliders:
-                collider = self.world.colliders[handle]
-                if collider.user_data == part:
-                    collider.collision_groups = groups
         for handle in self._handles:
             self._slow_down(self.world.rigid_bodies[handle])
         self._brake(pose)
@@ -507,15 +522,13 @@ class RapierEngine:
         place = P.compose(at, nesting.stud_pose(self._studs[part][stud]))
         return self._skin(R.Collider.new(self._stud).position(self._place(place)).density(0.0), part)
 
-    def _groups(self, part):
-        return R.InteractionGroups(R.Group(int(self._nest.member[part])), R.Group(int(self._nest.see[part])))
-
     def _skin(self, collider, part):
         if self._ear is not None:
             collider = collider.active_events(R.ActiveEvents.CONTACT_FORCE_EVENTS).contact_force_event_threshold(
                 self._quiet)
-        return collider.friction(self.friction).restitution(self.s.restitution).collision_groups(
-            self._groups(part)).user_data(part)
+        if self._nest.partners[part]:
+            collider = collider.active_hooks(R.ActiveHooks.FILTER_CONTACT_PAIRS)
+        return collider.friction(self.friction).restitution(self.s.restitution).collision_groups(_PART).user_data(part)
 
     def _motion(self, handle):
         body = self.world.rigid_bodies[handle]

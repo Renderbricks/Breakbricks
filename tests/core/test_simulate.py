@@ -461,3 +461,32 @@ def test_files_of_another_format_are_outdated(tmp_path):
     for load in (S.load_raw, S.load_job):
         with pytest.raises(S.Outdated):
             load(tmp_path / "old.npz")
+
+
+def test_a_stranger_meets_a_part_that_sits_in_another():
+    """A and B sit in each other and stand, C and D sit in each other and fall on B. With colours C had the one of A,
+    which B did not see: C fell through B until it lay on A (Pet Shop, 0.3.6)"""
+    places = [[0, 0, 0], [0, 0, 7.6], [1, 0.5, 40], [1, 0.5, 47.6]]
+    job = setup(places, colliders=[], nested=[[0, 1], [2, 3]])
+    job = replace(job, colour=np.array([0, 1, 0, 1], np.int8))
+    out, _ = simulate(job, plan_of(job, pairs=[[2, 3]], frames=[NEVER], anchored=[0, 1]))
+    assert abs(out[-1, 2, 2] - (7.6 + 2 * BRICK[2])) < 0.3
+
+
+def test_the_floor_holds_a_part_whose_partner_is_part_0():
+    """An obstacle is no part: the engine's own user_data, 0, must not make it part 0 for the filter"""
+    job = setup([[0, 0, 30 + 7.6], [0, 0, 30]], nested=[[0, 1]])
+    out, _ = simulate(job, plan_of(job, pairs=[[0, 1]], frames=[NEVER]))
+    assert abs(out[-1, 1, 2] - BRICK[2]) < 0.3
+
+
+def test_an_error_in_the_filter_ends_the_run(monkeypatch):
+    from bbcore import engine_rapier
+
+    class Broken(engine_rapier._Partners):
+        def filter_contact_pair(self, ctx):
+            raise KeyError("no such part")
+    monkeypatch.setattr(engine_rapier, "_Partners", Broken)
+    job = setup([[0, 0, 0], [0, 0, 7.6]], frames=4, colliders=[], gravity=0, nested=[[0, 1]])
+    with pytest.raises(KeyError, match="no such part"):
+        simulate(job, plan_of(job))

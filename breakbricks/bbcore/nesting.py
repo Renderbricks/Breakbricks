@@ -132,9 +132,9 @@ class Nest:
     DEEP = 0.03                             # mm: a stud with no point deeper in the other part is free
 
     def __init__(self, corners, planes, studs, nested, colour, cover, whole):
-        """corners, planes: per part its pieces, in the part's frame; studs: per part (s, 6); nested, colour, cover: as
-        above; whole: (n, 7) poses in which they were found"""
-        self._corners, self._planes, self._studs, self._colour = corners, planes, studs, np.asarray(colour)
+        """corners, planes: per part its pieces, in the part's frame; studs: per part (s, 6); nested, cover: as above;
+        colour: no longer used, the files still carry it; whole: (n, 7) poses in which they were found"""
+        self._corners, self._planes, self._studs = corners, planes, studs
         self.covered = [np.zeros(len(s), np.int64) for s in studs]      # by how many parts
         under = {}
         for part, stud, other in np.asarray(cover).tolist():
@@ -145,7 +145,6 @@ class Nest:
                        for (part, _), numbers in under.items()]
         self._covers = _Pairs(list(under), whole)
         self._nested = _Pairs(nested, whole)
-        self.member, self.see = masks(self._colour, self._nested.pairs)
         # the pairs that still sit in each other, both ways round, and per part the partners it still sits in. Both
         # are changed in place: the engine's filter holds this very set
         self.inside = {pair for a, b in self._nested.pairs.tolist() for pair in ((a, b), (b, a))}
@@ -181,7 +180,6 @@ class Nest:
                 self.partners[b].discard(a)
         if changed:
             self._nested.keep(keep)
-            self.member, self.see = masks(self._colour, self._nested.pairs)
         return sorted(free), sorted(changed)
 
     def _sits(self, rings, other_pose, other):
