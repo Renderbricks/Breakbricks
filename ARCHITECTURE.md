@@ -50,6 +50,17 @@ files carry `constants.FORMAT`; data of another format is refused with what to p
 - **Bake** (`bl/bake.py`): one Action per model with one slot per moving part, keys only while it moves. A fingerprint
   of the keys tells hand-edited parts, which are then locked and lead the simulation instead of following it.
 
+## Panel and Start Guide
+
+`bl/panel.py` consists of `draw_*` functions, one per section. `bl/guide.py` draws its eight steps with the same functions, so a
+control is never described in two places and a new one appears in both. The step the guide is in lives in the module
+(`guide.State`), not in the scene: undo and saved files must not move it. Whether a step is done is read on every redraw,
+therefore only from settings and lists, never by walking the parts. `bl/typeset.py` sets the texts justified; the break points
+of long words are in `bl/hyphens.py`, written by `tools/hyphenate_guide.py` (run it after changing a text).
+
+`docs/REFERENCE.md` has an anchor for every control and `docs/TROUBLESHOOTING.md` a heading for every message;
+`tests/blender/test_docs.py` fails when one is missing.
+
 ## Decisions worth knowing
 
 - **How large an LDraw unit is, the model says itself.** Importers scale differently, and Prepare needs the size to a
