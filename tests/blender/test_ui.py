@@ -2,6 +2,7 @@ import json
 import os
 
 import bpy
+import layout_trace
 import ldraw_fixture
 import numpy as np
 from shot import drain
@@ -137,32 +138,9 @@ def test_operators_refuse_without_a_prepared_model(raw):
 
 
 def drawn():
-    """What the panel shows now. No window here: a stand-in for the layout records the calls, so that a wrong property
-    or operator name shows. (names of the calls, texts of the labels, names of the properties)"""
-    class Layout:
-        calls, labels, fields = [], [], []
-
-        def __getattr__(self, name):
-            def call(*args, **more):
-                if name == "operator":
-                    group, operator = args[0].split(".")
-                    assert hasattr(getattr(bpy.types, f"{group.upper()}_OT_{operator}"), "bl_rna")
-                elif name == "label":
-                    Layout.labels.append(more["text"])
-                elif name == "prop":
-                    assert args[1] in args[0].bl_rna.properties, args[1]
-                    Layout.fields.append(args[1])
-                elif name == "template_list":
-                    assert hasattr(args[2], args[3]) and hasattr(args[4], args[5])
-                Layout.calls.append(name)
-                return Layout()
-            return call
-
-    class Panel:
-        layout = Layout()
-
-    panel_module.BREAKBRICKS_PT_main.draw(Panel, bpy.context)
-    return Layout.calls, Layout.labels, Layout.fields
+    """What the panel shows now: (names of the calls, texts of the labels, names of the properties)"""
+    found = layout_trace.panel_trace()
+    return [entry[1] for entry in found], layout_trace.labels(found), layout_trace.fields(found)
 
 
 def test_the_panel_draws_in_every_state(case, monkeypatch):
