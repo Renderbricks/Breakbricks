@@ -44,9 +44,14 @@ class BREAKBRICKS_PT_main(bpy.types.Panel):
     bl_category = "Breakbricks"
 
     def draw(self, context):
+        from . import guide                     # it draws with the pieces of this module
         if State.running:
             self.layout.progress(factor=State.share, text=f"{State.title}: {State.text}")
             self.layout.label(text="Almost done" if State.no_return else "Esc cancels")
+        if guide.State.active:
+            guide.draw(self.layout, context)
+            return
+        self.layout.operator("breakbricks.guide_start", icon="HELP")
         empty = scene.active_model(context)
         if empty is None:
             draw_no_model(self.layout, context)

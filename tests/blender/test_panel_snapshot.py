@@ -11,12 +11,14 @@ from breakbricks.bl import bake
 from breakbricks.bl import panel as panel_module
 
 KEPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel_0.3.7.json")
-PREVIEW = {"opens": 3, "of": 9, "first": 2, "last": 8, "released": 4, "anchored": 5, "pieces": 2, "several": 1, "falls": 2}
+PREVIEW = {"opens": 3, "of": 9, "first": 2, "last": 8, "released": 4, "anchored": 5, "pieces": 2, "several": 1,
+           "falls": 2}
 
 
 def seen():
-    """The panel's calls in a form JSON gives back unchanged"""
-    return json.loads(json.dumps(layout_trace.panel_trace()))
+    """The panel's calls without the button of the guide, in a form JSON gives back unchanged"""
+    found = [entry for entry in layout_trace.panel_trace() if entry[2] != ["breakbricks.guide_start"]]
+    return json.loads(json.dumps(found))
 
 
 def rich(case):
