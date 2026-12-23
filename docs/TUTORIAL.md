@@ -99,7 +99,7 @@ break in the same way, so now you direct.
 
 ### First hit
 
-1. Open the file, click a part, press **Prepare**. This took 50 to 80 seconds here. You see *2,075 parts, 2,781 connections*.
+1. Open the file, click a part, press **Prepare**. This took 50 to 80 seconds here. You see *2075 parts, 2781 connections*.
 2. **Add Control Object**, **Size** 0.04 m.
 3. Frame 10: X −0.2, Y −0.065, Z 0.16 m, press **I**. Frame 50: X 0.2 m, press **I**.
 4. **Preview Breaks**: *460 parts come off in 57 pieces.* **Simulate**.
@@ -175,10 +175,12 @@ digitally. You can load it yourself from its page on Mecabricks:
 ### From Mecabricks to Blender
 
 1. On Mecabricks, export the model as `.zmbx`.
-2. Import the file into Blender with the Mecabricks add-on by Nicolas Jarraud. Do not delete or move any parts.
+2. Import the file into Blender with the Mecabricks add-on by Nicolas Jarraud. In the import dialog set the scale to **0.001**: the
+   tower then has its real size in metres, and the values below fit. The import took two and a half minutes here. Do not delete or
+   move any parts.
 3. Save the .blend file into a folder of its own.
 4. Click a part of the tower. Because this is a Mecabricks model, the panel shows a field **File**: choose the same `.zmbx`.
-5. Press **Prepare**. For this model it took a little over two minutes. You see *5,584 parts, 7,932 connections*.
+5. Press **Prepare**. For this model it took a little over two minutes. You see *5584 parts, 7932 connections*.
 
 118 parts have no connection that Breakbricks knows. That is normal for a model of this size: they hang on whatever they touch.
 
@@ -186,11 +188,11 @@ digitally. You can load it yourself from its page on Mecabricks:
 
 6. **Add Control Object**, **Size** 0.1 m.
 7. Frame 10: X −0.4, Y 0, Z 0.35 m, press **I**. Frame 50: X 0.4 m, press **I**. Set the end of the scene to 150.
-8. **Preview Breaks**: *1,838 parts come off in 168 pieces.*
-9. **Simulate**. This took about four minutes.
+8. **Preview Breaks**: *1838 parts come off in 168 pieces.*
+9. **Simulate**. This took a little under two minutes.
 
-The ball only takes out the middle. But the top of the tower, still one long piece, loses its footing, turns over and crashes down beside the base.
-Now read the line under **Result**: *2124 parts move, 68 gave way under pressure.* That is more than the preview announced, because
+The ball only takes out the middle. But the top of the tower, still one long piece, loses its footing, turns over
+and comes to rest leaning against the base. Now read the line under **Result**: *1934 parts move, 33 gave way under pressure.* That is more than the preview announced, because
 the falling top crushes what still stood.
 
 <!-- image 7 (only with the builder's permission): the tower at frames 1, 35, 60, 150 -->
@@ -199,12 +201,19 @@ the falling top crushes what still stood.
 
 The tower falls like a toy, because it is one: from 86 cm up, a brick needs less than half a second to the floor.
 
-@@HUGE@@
+10. Set **Scale feel** to 40 and the end of the scene to 300.
+11. The ball should not shoot through a building either: move its second keyframe from 50 to 90.
+12. **Preview Breaks** still says 168 pieces. **Simulate**, and have a cup of tea: this run took about 18 minutes on the busy computer.
+
+Now a building comes down. The top tilts slowly, breaks apart on the way and tears more of the base with it: *3739 parts move, 138 gave way
+under pressure*, nearly twice as many as before. The model is the same, and so is the hit. Only the sense of size has changed.
+
+<!-- image 8 (only with the builder's permission): Scale feel 1 above, 40 below, side by side -->
 
 ### Working with large models
 
 - **Test short.** Simulate 60 frames until the hit is right, then the full length.
-- **Preview first.** It took ten seconds here, the simulation several minutes.
+- **Preview first.** It took about ten seconds here, the simulation many minutes.
 - **Esc is safe.** A cancelled simulation leaves your parts as they were.
 - **Import in standard resolution** and without logos on the studs. *Prepare* is much faster then, and it needs far less memory.
 
