@@ -106,7 +106,8 @@ The folder `breakbricks` beside the .blend file is gone, perhaps because only th
 You duplicated a prepared model. Press **Prepare** with the copy selected.
 
 ### "… parts were deleted since Prepare: run Prepare again" / "… parts were moved since Prepare: run Prepare again" / "The model was scaled since Prepare: run Prepare again"
-The model is no longer the one that was prepared. Press **Prepare** again. If you did not mean to change it, undo first.
+The model is no longer the one that was prepared. If you did not mean to change it, undo. Otherwise press
+**Prepare** again; a Mecabricks model with deleted parts has to be imported again.
 
 ## Control objects, groups and colliders
 

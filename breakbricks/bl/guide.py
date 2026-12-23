@@ -106,11 +106,20 @@ def _prepared(context, empty):
     return True, "The model is prepared"
 
 
+def _moves(ob):
+    """Animated itself, or carried by something that is"""
+    while ob is not None:
+        if scene.animated(ob):
+            return True
+        ob = ob.parent
+    return False
+
+
 def _animated(context, empty):
     controls = empty.breakbricks.controls
     if controls is None or not controls.all_objects:
         return False, "No control object yet"
-    if not any(scene.animated(ob) for ob in controls.all_objects):
+    if not any(_moves(ob) for ob in controls.all_objects):
         return False, "The control object is not animated yet"
     return True, "The control object is animated"
 
@@ -149,7 +158,7 @@ def _grouped(context, empty):
 
 def _kept(context, empty):
     return True, ("The result is on your parts as keyframes" if empty.breakbricks.result
-                  else "The model is as before the first simulation")
+                  else "No result at the moment")
 
 
 # -- the steps --------------------------------------------------------------------------------------------------------
@@ -175,7 +184,7 @@ STEPS = (
         "Add Control Object puts a ball at the 3D cursor. Whatever the ball touches on its way comes off the model.",
         "Animate it like any object: at the first frame put it beside the model and press I in the 3D view, at a later "
         "frame put it behind the model and press I again.",
-        "Size is its reach. Shape can be Sphere or Cube; other shapes do nothing."),
+        "Size is its reach. Shape can be Sphere or Cube; other shapes do nothing. Both show while the ball is selected."),
         "Play the timeline. The ball should pass right through the model. Nothing breaks yet: that comes in step 4."),
     Step("Preview the breaks", _draw_preview, _previewed, (
         "Preview Breaks works out which connections open in which frame, without simulating.",
@@ -185,8 +194,8 @@ STEPS = (
         "Go to a frame in the middle of the flight and press Select Released, then do it again at the last frame: more "
         "parts are free."),
     Step("Simulate", _draw_simulate, _simulated, (
-        "Simulate lets the released parts fall and writes the result as keyframes onto your parts. Esc cancels; nothing "
-        "is changed then.",
+        "Simulate lets the released parts fall and writes the result as keyframes onto your parts. Esc cancels and "
+        "leaves your parts as they were.",
         "It covers the frame range of the scene. A short range is a quick test, a long one gives the debris time to come "
         "to rest.",
         "Play the timeline when it is done. From here on the file plays and renders without the add-on."),

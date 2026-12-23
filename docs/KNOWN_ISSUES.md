@@ -22,7 +22,7 @@ What Breakbricks cannot do yet, or does in a way you should know. Version 0.3.8.
 - **Obstacles that change their form** keep the one of the first frame.
 - **Modifiers that change the form of a part** are not seen by the simulation.
 - **Prepare discards the last simulation data**, and undo does not bring that back. Simulate again afterwards.
-- **Parts added after Prepare** are not noticed. Press *Prepare* again.
+- **Parts added after Prepare** are not noticed. Press *Prepare* again; a Mecabricks model has to be imported again.
 - **Two Blender windows with the same file** get in each other's way. Work in one.
 - **LDraw models** were tested with Renderdraw and ImportLDraw. Others work if every part is an object named after its part file
   (`3001.dat`) and all parts lie below one Empty.

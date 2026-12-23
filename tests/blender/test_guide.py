@@ -180,13 +180,20 @@ def test_next_is_highlighted_when_the_step_is_done(case):
     for frame in (1, 20):
         ball.keyframe_insert("location", frame=frame)
     assert state(2)[0] and following(at(2))[3]["depress"]
+    ball.animation_data_clear()                                                 # carried by an animated object, as the docs advise
+    carrier = bpy.data.objects.new("Carrier", None)
+    ball.parent = carrier
+    assert not state(2)[0]
+    carrier.keyframe_insert("location", frame=1)
+    assert state(2) == (True, "The control object is animated")
     settings.preview = json.dumps({"opens": 3, "released": 4})                  # as 0.1.0 wrote it
     assert state(3) == (False, "No preview yet")
     settings.preview = json.dumps({**PREVIEW, "released": 0})
     assert state(3) == (False, "Nothing comes off yet")
     settings.preview = json.dumps(PREVIEW)
     assert state(3) == (True, "4 parts come off in 2 pieces")
-    assert state(4) == (False, "Not simulated yet") and not state(5)[0] and not state(7)[0] and state(8)[0]
+    assert state(4) == (False, "Not simulated yet") and not state(5)[0] and not state(7)[0]
+    assert state(8) == (True, "No result at the moment")
     settings.result = "312 parts move, 0 gave way under pressure, 0 connections opened on impact, 0 locked"
     assert state(4) == (True, "312 parts move")
     assert state(5) == state(7) == (False, "These settings are at their defaults")

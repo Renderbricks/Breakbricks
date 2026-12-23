@@ -50,7 +50,6 @@ TABLE = {
     "camera": "cam|era",
     "cancels": "can|cels",
     "change": "change",
-    "changed": "changed",
     "chunks": "chunks",
     "collection": "col|lec|tion",
     "connection": "con|nec|tion",

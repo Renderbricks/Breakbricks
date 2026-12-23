@@ -137,7 +137,7 @@ the pin when only one part of a set may be destroyed.
 11. Add a cube (**Shift+A** → *Mesh* → *Cube*), 0.08 m in size, at X 0.24, Y −0.065, Z 0.04 m. That is right beside the brown house, where
     the debris lands. With **M** put it into a new collection.
 12. With the cube selected, press **+** under **Colliders**.
-13. The panel says that the built-in floor is off now, because your objects are the floor. A cube alone is no floor, so switch
+13. A message at the bottom of the window says that the built-in floor is off now, because your objects are the floor. A cube alone is no floor, so switch
     **Floor under the model** on again. Simulate.
 
 The debris now hits the box, piles up against it, and chunks break on its edges: 6 connections open on impact instead of 1.
@@ -205,7 +205,7 @@ The tower falls like a toy, because it is one: from 86 cm up, a brick needs less
 
 - **Test short.** Simulate 60 frames until the hit is right, then the full length.
 - **Preview first.** It took ten seconds here, the simulation several minutes.
-- **Esc is safe.** A cancelled simulation changes nothing.
+- **Esc is safe.** A cancelled simulation leaves your parts as they were.
 - **Import in standard resolution** and without logos on the studs. *Prepare* is much faster then, and it needs far less memory.
 
 ### What you have learned

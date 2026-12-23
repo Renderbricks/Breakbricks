@@ -4,7 +4,7 @@
 
 **Chunk.** Several parts that still hang together and move as one piece. A chunk can break again when it lands.
 
-**Collider.** An object the debris can land on or bounce against, such as a table or a wall. Also called obstacle here.
+**Collider.** An object the debris can land on or run into, such as a table or a wall. Also called obstacle here.
 
 **Connection.** Where two parts really hold each other: stud in tube, pin in hole, axle, clip. Breakbricks takes these places
 from the LDCad Shadow Library, which describes where every part can connect.

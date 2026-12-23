@@ -4,8 +4,8 @@ From top to bottom, as the panel shows it: 3D view → sidebar (**N**) → tab *
 [quick start](QUICKSTART.md) takes a few minutes, the [tutorial](TUTORIAL.md) explains it with three models. Words such as
 *part*, *chunk* and *connection* are explained in the [glossary](GLOSSARY.md).
 
-The panel shows the model of the selected object. If the scene holds only one prepared model, it stays on that one,
-whatever is selected.
+The panel shows the model of the selected object. If the scene holds only one prepared model, it stays on that one, unless you
+select a part of another model.
 
 | Section | What for |
 |---|---|
@@ -37,11 +37,13 @@ has no such field: its parts are read from the scene.
 ### Prepare
 <a id="op_prepare"></a>
 Finds out which part hangs on which and gives every part a simple shape to collide with. Needed once per model, and again
-after you moved, added, deleted or scaled parts. The .blend file has to be saved first, because the data is kept in a folder
+after you moved parts or scaled the model. In an LDraw model you may also add and delete parts; a Mecabricks model has to match its
+file, so import it again after such a change. The .blend file has to be saved first, because the data is kept in a folder
 `breakbricks` beside it. If you move the .blend file, move that folder too.
 
 Below the button you then read how many parts and connections were found. *Parts without a known connection* are normal:
-see [Fasten loose parts](#auto_fasten). Preparing again discards the last simulation data; what you set by hand stays.
+see [Fasten loose parts](#auto_fasten). Preparing again discards the last simulation data; what you set by hand stays, and so do
+the keyframes on the parts, until you simulate again or restore the original.
 
 ### Fasten loose parts
 <a id="auto_fasten"></a>
@@ -243,7 +245,7 @@ A fall from the model's own length gave, over seven models from 209 to 2,710 par
 ### Simulate
 <a id="op_simulate"></a>
 Lets the released parts fall over the frame range of the scene and writes the result as keyframes onto your parts. **Esc**
-cancels, and nothing is changed. A new simulation replaces the keyframes of the last one, except on
+cancels and leaves your parts as they were; only while the finished result is being written it is too late for that. A new simulation replaces the keyframes of the last one, except on
 [locked](#op_lock) parts.
 
 ## Repair

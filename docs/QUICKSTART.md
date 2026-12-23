@@ -10,8 +10,8 @@ Would you rather be led through it in Blender? Open the file from line 2 and pre
 | 3 | Click any part of the ship | the panel says *Model: Galaxy Explorer 928* |
 | 4 | **Prepare** | *254 parts, 428 connections* |
 | 5 | **Add Control Object**, then set **Size** to 0.03 m | a small ball in front of the ship |
-| 6 | Frame 10: ball at X 0, Y −0.24, Z 0.06 m, press **I** in the 3D view. Frame 50: Y +0.24 m, press **I** again | play the timeline: the ball flies through the ship, nothing breaks yet |
-| 7 | **Preview Breaks** | *136 parts come off in 25 pieces* |
+| 6 | Frame 10: in the sidebar's *Item* tab set the ball to X 0, Y −0.24, Z 0.06 m, press **I** in the 3D view. Frame 50: Y +0.24 m, press **I** again | play the timeline: the ball flies through the ship, nothing breaks yet |
+| 7 | Back in the tab **Breakbricks**: **Preview Breaks** | *136 parts come off in 25 pieces* |
 | 8 | **Simulate** | a progress bar, then keyframes on the parts |
 | 9 | Play the timeline | the ship breaks where its bricks are really connected |
 
@@ -20,7 +20,7 @@ The numbers in lines 4 and 7 are what we measured with exactly these values; a b
 **Now play with it.** Change one thing, press **Simulate**, compare:
 
 - **Fragment size** 1, then 12: loose bricks or large chunks?
-- **Scale feel** 10 and a longer frame range: a toy or a real ship?
+- **Scale feel** 40 and a longer frame range: a toy or a real ship?
 - Another **Seed**: the same hit, another break.
 
 **Restore Original** brings the ship back at any time.
