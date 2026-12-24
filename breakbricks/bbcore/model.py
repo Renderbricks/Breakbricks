@@ -244,13 +244,17 @@ def fasten_loose(model, net):
         apart = group[pairs[:, 0]] != group[pairs[:, 1]]
         return pairs[apart], volume[apart], centre[apart]
 
+    def add(rows):
+        """The net with these pairs, in the order of the parts: a run must not depend on the order of the search"""
+        rows = rows[np.lexsort((pairs[rows, 1], pairs[rows, 0]))]
+        return N.with_fastened(net, pairs[rows], centre[rows])
+
     pairs, volume, centre = look(TOUCH_MM)              # what touches most comes first
     score = np.array([S.score(mesh(i), mesh(j), TOUCH_MM) for i, j in pairs.tolist()])
     order = np.lexsort((-volume, -score))
     order = order[score[order] > 0]
     pairs, centre = pairs[order], centre[order]
-    rows = N.fasten(net.n_parts, net.pairs, pairs, -np.arange(len(pairs)))
-    net = N.with_fastened(net, pairs[rows], centre[rows])
+    net = add(N.fasten(net.n_parts, net.pairs, pairs, -np.arange(len(pairs))))
     for reach in (TOUCH_MM, 2.0, 20.0, 1e6):            # then what is nearest
         group = N.components(net.n_parts, net.pairs)
         if group.max() == 0:
@@ -260,15 +264,14 @@ def fasten_loose(model, net):
             break
         boxes = np.linalg.norm(np.maximum(0, np.maximum(low[pairs[:, 0]] - high[pairs[:, 1]],
                                                         low[pairs[:, 1]] - high[pairs[:, 0]])), axis=1)
-        rows = _nearest(group, pairs, boxes, volume, reach,         # so far apart the boxes tell enough
-                        None if reach == 1e6 else lambda i, j, limit=reach: S.gap(mesh(i), mesh(j), limit))
-        net = N.with_fastened(net, pairs[rows], centre[rows])
+        net = add(_nearest(group, pairs, boxes, volume, reach,      # so far apart the boxes tell enough
+                           None if reach == 1e6 else lambda i, j, limit=reach: S.gap(mesh(i), mesh(j), limit)))
     return net
 
 
 def _nearest(group, pairs, boxes, volume, reach, measure):
-    """Rows of pairs that join the groups, the smallest gap first. A gap is measured only when no pair that is still open can
-    be nearer: two parts are never closer than their boxes. measure: None where the boxes are enough"""
+    """Rows of pairs that join the groups, the smallest gap first. A gap is measured only when no pair that is still open
+    can be nearer: two parts are never closer than their boxes. measure: None where the boxes are enough"""
     parent = list(range(group.max() + 1))
 
     def root(x):
@@ -277,7 +280,8 @@ def _nearest(group, pairs, boxes, volume, reach, measure):
             x = parent[x]
         return x
     ends = group[pairs].tolist()
-    queue = [(round(d, 3), measure is not None, -v, k) for k, (d, v) in enumerate(zip(boxes.tolist(), volume.tolist(), strict=True))]
+    queue = [(round(d, 3), measure is not None, -v, k)
+             for k, (d, v) in enumerate(zip(boxes.tolist(), volume.tolist(), strict=True))]
     heapq.heapify(queue)
     taken, left = [], len(set(group.tolist())) - 1
     while queue and left:

@@ -95,3 +95,11 @@ def test_the_gap_of_two_detailed_parts_is_found_quickly():
     slow = shapes.surface_distance(other[::1], faces, 30).min()
     assert shapes.nearest(other, faces, 30) == slow
     assert shapes.nearest(other, faces, slow / 2) == np.inf
+
+
+def test_new_connections_stand_in_the_order_of_the_parts():
+    """Whatever touches most is chosen first, but the net does not depend on it: a run would change its course"""
+    base = solid(((0, -3, 0), (100, 0, 40)))
+    overhanging, flush = solid(((90, 0, 10), (110, 5, 20))), solid(((10, 0, 10), (20, 5, 20)))
+    parts = standing(base, overhanging, flush)
+    assert model.fasten_loose(parts, joined(3)).pairs.tolist() == [[0, 1], [0, 2]]
