@@ -177,7 +177,7 @@ digitally. You can load it yourself from its page on Mecabricks:
 3. Blender then asks where to save the .blend file. Give it a folder of its own.
 4. The tower is selected already. Under **File** the panel shows the `.zmbx` you have just imported. If you imported it another way, choose
    the file there yourself.
-5. Press **Prepare**. For this model it took a little over two minutes. You see *5584 parts, 7932 connections*.
+5. Press **Prepare**. For this model it took one and a half to two minutes. You see *5584 parts, 7932 connections*.
 
 118 parts have no connection that Breakbricks knows. That is normal for a model of this size: they hang on whatever they touch.
 
@@ -185,11 +185,11 @@ digitally. You can load it yourself from its page on Mecabricks:
 
 6. **Add Control Object**, **Size** 0.1 m.
 7. Frame 10: X −0.4, Y 0, Z 0.35 m, press **I**. Frame 50: X 0.4 m, press **I**. Set the end of the scene to 150.
-8. **Preview Breaks**: *1838 parts come off in 168 pieces.*
+8. **Preview Breaks**: *1645 parts come off in 164 pieces.*
 9. **Simulate**. This took a little under two minutes.
 
 The ball only takes out the middle. But the top of the tower, still one long piece, loses its footing, turns over
-and comes to rest leaning against the base. Now read the line under **Result**: *1934 parts move, 33 gave way under pressure.* That is more than the preview announced, because
+and comes to rest leaning against the base. Now read the line under **Result**: *1831 parts move, 31 gave way under pressure.* That is more than the preview announced, because
 the falling top crushes what still stood.
 
 ### Make it huge
@@ -198,10 +198,10 @@ The tower falls like a toy, because it is one: from 86 cm up, a brick needs less
 
 10. Set **Scale feel** to 40 and the end of the scene to 300.
 11. The ball should not shoot through a building either: move its second keyframe from 50 to 90.
-12. **Preview Breaks** still says 168 pieces. **Simulate**, and have a cup of tea: this run took about 18 minutes on the busy computer.
+12. **Preview Breaks** still says 164 pieces. **Simulate**, and have a cup of tea: this run took about 13 minutes on the busy computer.
 
-Now a building comes down. The top tilts slowly, breaks apart on the way and tears more of the base with it: *3739 parts move, 138 gave way
-under pressure*, nearly twice as many as before. The model is the same, and so is the hit. Only the sense of size has changed.
+Now a building comes down. The top tilts slowly, breaks apart on the way and tears more of the base with it: *4013 parts move, 162 gave way
+under pressure*, more than twice as many as before. The model is the same, and so is the hit. Only the sense of size has changed.
 
 ### Working with large models
 

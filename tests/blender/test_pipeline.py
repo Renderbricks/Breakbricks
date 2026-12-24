@@ -269,7 +269,7 @@ def test_cancel_leaves_everything_as_it_was(case):
     case.settings.friction = 0.2
     work = simulate_op.BREAKBRICKS_OT_simulate.work(None, bpy.context)
     for step in work:                           # until the child process calculates
-        if step is not job.WAIT and step[0] == "Simulating" and step[1] > 2:
+        if step is not job.WAIT and step[0].startswith("Frame ") and step[1] > 2:
             break
     work.close()
     assert before == ([digest(path) for path in files], curves(case))
