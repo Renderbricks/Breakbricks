@@ -19,7 +19,7 @@ OWN = {"Breakbricks": "Break|bricks", "Mecabricks": "Meca|bricks", "keyframes": 
        "pieces": "pieces", "frames": "frames", "chunks": "chunks", "breaks": "breaks", "Breaks": "Breaks",
        "importer": "im|port|er", "animated": "an|i|mat|ed", "selected": "se|lect|ed", "Selected": "Se|lect|ed",
        "prepared": "pre|pared", "released": "re|leased", "Released": "Re|leased", "locked": "locked",
-       "simulated": "sim|u|lat|ed", "anchors": "an|chors", "tested": "test|ed", "through": "through"}
+       "simulated": "sim|u|lat|ed", "anchors": "an|chors", "tested": "test|ed", "through": "through", "millimetres": "mil|li|me|tres"}
 
 
 def texts():

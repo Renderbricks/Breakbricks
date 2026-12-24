@@ -215,7 +215,7 @@ def test_a_real_model_is_solved_fast_and_its_standard_knock_is_the_measured_one(
                         points.load(os.path.join(local.DATA, "points.json.gz")))
     engine = pytest.importorskip("bbcore.engine_rapier")
     found = model.fasten_loose(galaxy, net.build(galaxy.scene, galaxy.parts, galaxy.table,
-                                                 vendor.load("ldraw_snap").fits), engine)
+                                                 vendor.load("ldraw_snap").fits))
     joints = L.joints_of(found, model.shapes_of(galaxy, engine))
     start = time.perf_counter()
     knock = L.standards(joints)[0]

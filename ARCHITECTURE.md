@@ -33,7 +33,7 @@ All files lie in `//breakbricks/<model>/` beside the .blend. Only settings and h
 files carry `constants.FORMAT`; data of another format is refused with what to press. Raise it when their content changes.
 
 - **Prepare** (`bbcore/prepare.py`): reads the model, finds the connections (`net.py`), makes the shapes (`model.shapes_of`),
-  fastens loose parts to what they touch. It needs neither Blender nor the scene. `bl/scene.py` then matches the
+  fastens loose parts to the part whose visible surface they touch, not to one they stand inside of. It needs neither Blender nor the scene. `bl/scene.py` then matches the
   Blender objects to the file by their matrices.
 - **Prepare of an LDraw model** (`bbcore/ldraw.py`): there is no file, `bl/prepare_op.py` hands the child process what the
   scene knows: part file, matrix and mesh of every part. `scene.ldraw_name` finds the part file (Renderdraw's notes, else
@@ -57,6 +57,10 @@ control is never described in two places and a new one appears in both. The step
 (`guide.State`), not in the scene: undo and saved files must not move it. Whether a step is done is read on every redraw,
 therefore only from settings and lists, never by walking the parts. `bl/typeset.py` sets the texts justified; the break points
 of long words are in `bl/hyphens.py`, written by `tools/hyphenate_guide.py` (run it after changing a text).
+
+Two modules touch what is not ours. `bl/start.py` wraps the `execute` of the Mecabricks add-on for one import, to enter its file at the new
+model, and opens the practice model as a copy. `bl/updates.py` reads what Blender knows of our extension repository and calls Blender's own
+install; an update switches the add-on off, so `unregister` ends a running job first (`job.stop`).
 
 `docs/REFERENCE.md` has an anchor for every control and `docs/TROUBLESHOOTING.md` a heading for every message;
 `tests/blender/test_docs.py` fails when one is missing.

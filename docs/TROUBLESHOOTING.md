@@ -40,7 +40,26 @@ Hold the mouse over it, Blender says why. *Prepare the model first*: do that. *S
 data beside the file. *Breakbricks is busy*: wait for the bar, or press Esc. *Select a part of a Mecabricks or LDraw model*: click
 a part of the model.
 
+## Installing and updating
+
+### "Breakbricks is already enabled from another installation"
+Two copies are installed, for example one from a file and one from the update repository. Uninstall one of them under
+*Preferences → Get Extensions*, then switch the other one on.
+
+### "The update repository could not be added: …"
+Add it by hand: *Preferences → Get Extensions → Repositories → + → Add Remote Repository*, with the address in the
+[README](../README.md#install).
+
 ## Choosing the model
+
+### "The practice model cannot be saved into the add-on's folder: choose another place"
+Blender replaces that folder with every update, and your work with it. Choose a folder of your own.
+
+### "This file is open in Blender: choose another name"
+The copy would overwrite the file you are working in. Give it another name.
+
+### "The practice model could not be copied: …"
+The rest of the line is what the system says. Usually the folder does not exist or you may not write there: choose another one.
 
 ### "Select a part of a Mecabricks or LDraw model"
 Click any part of the model in the 3D view. If the message stays, the object is not a part Breakbricks knows: a model from another

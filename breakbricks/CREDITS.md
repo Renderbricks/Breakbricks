@@ -12,7 +12,12 @@ It stands on the work of others:
   and how is written in `data/NOTICE.md`.
 - **LDraw Parts Library** (<https://www.ldraw.org>) by the LDraw.org contributors (CC BY 4.0 and CC BY 2.0) and **Mecabricks**
   by Nicolas Jarraud (<https://www.mecabricks.com>): part numbers and the models this add-on works with; from LDraw's part
-  files also how parts are built of others, see `data/NOTICE.md`. No geometry of either is contained here.
+  files also how parts are built of others, see `data/NOTICE.md`. No geometry of either is
+  contained here, except in the practice model.
+- **The practice model** `practice/Breakbricks_Practice_1_Galaxy_Explorer.blend`: LEGO set 928 (1979), LDraw file by Willy
+  Tschager [Holly-Wood], from the LDraw.org Official Model Repository (<https://omr.ldraw.org>), CC BY 2.0
+  (<https://creativecommons.org/licenses/by/2.0/>). Changed: converted to Blender, only the space ship and its pilot. Its parts
+  come from the LDraw Parts Library named above.
 - **ImportLDraw** by Toby Nelson (<https://github.com/TobyLobster/ImportLDraw>) and **Renderdraw** by Renderbricks, a fork of
   **ldr_tools_blender** by ScanMountGoat (<https://github.com/ScanMountGoat/ldr_tools_blender>): the importers whose LDraw
   models this add-on was tested with. No code of theirs is contained here.

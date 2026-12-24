@@ -1,12 +1,12 @@
 # Quick start
 
-From nothing to your first broken LEGO® model, with a ready-made file: no importer, no account. Each line is one action.
-Would you rather be led through it in Blender? Open the file from line 2 and press **Start Guide** at the top of the panel.
+From nothing to your first broken LEGO® model, with a model that comes with the add-on: no importer, no account. Each line is one action.
+Would you rather be led through it in Blender? Press **Start Guide** at the top of the panel.
 
 | # | In Blender | You see |
 |---|---|---|
-| 1 | Install Breakbricks: download the zip for your system from the [releases](https://github.com/Renderbricks/Breakbricks/releases), then *Edit → Preferences → Get Extensions → ⌄ → Install from Disk* (Blender 5.3 or newer) | a tab **Breakbricks** in the sidebar of the 3D view (press **N**) |
-| 2 | Download `Breakbricks_Practice_1_Galaxy_Explorer.blend` from the same page, put it into a folder of its own and open it | a space ship |
+| 1 | [Install Breakbricks](../README.md#install) (Blender 5.3 or newer) | a tab **Breakbricks** in the sidebar of the 3D view (press **N**) |
+| 2 | In that tab press **Open Practice Model** and choose a folder of its own for the copy | a space ship |
 | 3 | Click any part of the ship | the panel says *Model: Galaxy Explorer 928* |
 | 4 | **Prepare** | *254 parts, 428 connections* |
 | 5 | **Add Control Object**, then set **Size** to 0.03 m | a small ball in front of the ship |

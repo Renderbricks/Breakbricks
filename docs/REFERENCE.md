@@ -10,6 +10,8 @@ select a part of another model.
 | Section | What for |
 |---|---|
 | [Start Guide](#start-guide) | eight steps through the add-on |
+| [A model](#a-model) | import one or open the practice model, while the panel shows none |
+| [Updates](#updates) | a new version, only when there is something to say |
 | [Model](#model) | read the model, change connections by hand |
 | [Groups](#groups) | collections that hold, break or stand fixed |
 | [Control Objects](#control-objects) | what breaks the model, where and when |
@@ -25,6 +27,39 @@ select a part of another model.
 Opens eight steps in place of the panel. Each one explains one thing, shows only the controls it speaks of, tells you
 whether the step is done and proposes something to try. **Next** turns blue when the step is done, but you can always go
 on. The cross at the top closes the guide; your work stays as it is.
+
+## A model
+
+Shown while the panel shows no model. It keeps showing the only prepared model of a scene, so start a new scene for the next one.
+
+### Import from Mecabricks
+<a id="op_import_mecabricks"></a>
+Starts the Mecabricks add-on by Nicolas 'Scrubs' Jarraud, Lite (free) or Advanced (paid), to import a `.zmbx` file. Breakbricks
+has no importer of its own; without the add-on the button is grey and three links lead to the shop. After the import the
+`.zmbx` file is already entered under [File](#zmbx_path), and if the scene has never been saved, Blender's save dialog opens
+with the model's name. LDraw models are imported with their own add-on under *File → Import*.
+
+### Open Practice Model
+<a id="op_practice_open"></a>
+Saves a copy of a small spaceship where you like, and opens it. It needs no importer and no download. If your present scene
+has unsaved changes, Blender asks first (unless you switched off *Save Prompt* in the Preferences). A larger practice model is on
+the [download page](https://github.com/Renderbricks/Breakbricks/releases).
+
+## Updates
+
+Blender itself looks for a new version when it starts, if Breakbricks was installed from its update repository and
+*Allow Online Access* is on in the Preferences. The panel then begins with the line *… is available* and the button
+**Update**. Breakbricks never goes online by itself. How to install it from the repository: [README](../README.md#install).
+
+### Add Update Repository
+<a id="op_add_update_repo"></a>
+Shown when Breakbricks was installed from a file, which gets no updates. Adds the address of the repository to the Preferences.
+Then uninstall this copy under *Get Extensions* and install Breakbricks again from the list there, once.
+
+### Open Extensions
+<a id="op_open_extensions"></a>
+Shown when the repository is there, but this copy still comes from a file. Opens the Preferences where you uninstall it and
+install the one from the repository.
 
 ## Model
 
@@ -244,8 +279,8 @@ A fall from the model's own length gave, over seven models from 209 to 2,710 par
 
 ### Simulate
 <a id="op_simulate"></a>
-Lets the released parts fall over the frame range of the scene and writes the result as keyframes onto your parts. **Esc**
-cancels and leaves your parts as they were; only while the finished result is being written it is too late for that. A new simulation replaces the keyframes of the last one, except on
+Lets the released parts fall over the frame range of the scene and writes the result as keyframes onto your parts. The bar shows the frame being
+calculated. **Esc** cancels and leaves your parts as they were; only while the finished result is being written it is too late for that. A new simulation replaces the keyframes of the last one, except on
 [locked](#op_lock) parts.
 
 ## Repair

@@ -57,11 +57,9 @@ def shaped(galaxy):
 
 
 @pytest.mark.models
-@pytest.mark.engine
 def test_loose_parts_are_fastened(galaxy):
-    from bbcore import engine_rapier as engine
     found = net.build(galaxy.scene, galaxy.parts, galaxy.table, vendor.load("ldraw_snap").fits)
-    whole = model.fasten_loose(galaxy, found, engine)
+    whole = model.fasten_loose(galaxy, found)
     assert net.components(whole.n_parts, whole.pairs).max() == 0
     helmet, head = galaxy.names.index("3842v1.json"), galaxy.names.index("3626v3uv.json")
     extra = whole.pairs[len(found.pairs):].tolist()

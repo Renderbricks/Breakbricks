@@ -233,7 +233,11 @@ def main(argv):
         setup, breaks, settings = load_job(job)
         bonds = Bonds(breaks, setup.frame_start)
         engine = RapierEngine(settings, setup.gravity, setup.time_scale / (setup.fps * setup.substeps), setup.friction)
-        poses, done = run(setup, bonds, engine, report)
+
+        def tell(done, of):                 # run() counts the frames done, the user reads the frames of the scene
+            report.text = f"Frame {setup.frame_start + done - 1} of {setup.frame_end}"
+            return report(done, of)
+        poses, done = run(setup, bonds, engine, tell)
         if not done:
             raise child.Cancelled
         if not np.isfinite(poses).all():

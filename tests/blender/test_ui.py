@@ -9,8 +9,8 @@ from shot import drain
 from test_prepare import refused
 
 import breakbricks
+from breakbricks.bl import job, pipeline, sample, scene
 from breakbricks.bl import panel as panel_module
-from breakbricks.bl import pipeline, sample, scene
 
 
 def entries(case, name):
@@ -31,7 +31,55 @@ def border(case, numbers):
 
 def test_panel_title_carries_the_version():
     label = panel_module.BREAKBRICKS_PT_main.bl_label
-    assert label == "Breakbricks 0.3.8-alpha" == f"Breakbricks {breakbricks.VERSION}"
+    assert label == "Breakbricks 0.3.9-alpha" == f"Breakbricks {breakbricks.VERSION}"
+
+
+def running(monkeypatch, work, no_return=False):
+    """A job in the middle of its work, as after invoke()"""
+    next(work)
+    for name, value in (("running", True), ("work", work), ("no_return", no_return)):
+        monkeypatch.setattr(job.State, name, value)
+
+
+def test_switching_the_add_on_off_ends_a_running_job(monkeypatch):
+    seen = []
+
+    def work():
+        try:
+            yield "Simulating", 1, 9
+            seen.append("went on")
+        finally:
+            seen.append("child ended")
+    running(monkeypatch, work())
+    breakbricks.unregister()
+    breakbricks.register()
+    assert seen == ["child ended"] and job.State.work is None and not job.State.running
+
+
+def test_a_result_that_is_being_written_is_written_to_the_end(monkeypatch):
+    seen = []
+
+    def work():
+        yield "Writing", 1, 3
+        seen.append(2)
+        yield job.WAIT
+        seen.append(3)
+    running(monkeypatch, work(), no_return=True)
+    breakbricks.unregister()
+    breakbricks.register()
+    assert seen == [2, 3] and not job.State.no_return
+
+
+def test_a_job_that_fails_to_end_does_not_keep_the_add_on(monkeypatch, capsys):
+    def work():
+        try:
+            yield "Simulating", 1, 9
+        finally:
+            raise OSError("the child is gone")
+    running(monkeypatch, work())
+    breakbricks.unregister()
+    breakbricks.register()
+    assert not job.State.running and "the child is gone" in capsys.readouterr().err
 
 
 def test_plus_adds_the_collection_of_the_selected_object(case):

@@ -32,6 +32,7 @@ def rich(case):
 
 def states(case, folder, monkeypatch):
     out = {}
+    monkeypatch.setattr(panel_module.start, "draw", lambda layout, context: None)       # new in 0.3.9
     case.activate(case.parts[3])
     case.parts[3][bake.LOCKED] = True
     case.settings.zmbx_path = "//model.zmbx"

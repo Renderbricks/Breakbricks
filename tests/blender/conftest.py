@@ -18,7 +18,15 @@ if os.environ.get("BREAKBRICKS_INSTALLED"):
 else:
     import breakbricks
     breakbricks.register()
+from breakbricks.bl import updates  # noqa: E402 the installed one has to be found first
+
 FIXTURES = os.path.join(local.MAIN, "_CLAUDE_", "models", "fixtures")
+
+
+@pytest.fixture(autouse=True)
+def no_update_row(monkeypatch):
+    """Installed from a file, the panel would start with the row that says so"""
+    monkeypatch.setattr(updates, "state", lambda: None)
 
 
 class Case:

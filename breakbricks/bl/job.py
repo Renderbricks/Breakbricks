@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import time
+import traceback
 
 import bpy
 
@@ -29,6 +30,32 @@ class State:
     no_return = False           # the result is being written: too late to cancel
     title = text = ""
     share = 0.0
+    work = timer = None         # of the job that runs in the window: stop() needs them
+
+
+def stop():
+    """End the running job from outside: Blender drops the modal operator of a class that is unregistered without
+    calling cancel(). A result that is being written is finished at once; else the work is closed, which ends the child"""
+    work, timer, State.work, State.timer = State.work, State.timer, None, None
+    try:
+        if work is not None and State.no_return:
+            for step in work:
+                if step is WAIT:
+                    time.sleep(0.02)
+        elif work is not None:
+            work.close()
+    except Exception:                           # the add-on has to go all the same
+        traceback.print_exc()
+    if work is not None:
+        if timer is not None:
+            bpy.context.window_manager.event_timer_remove(timer)
+        clear_status()
+    State.running = State.no_return = False
+
+
+def clear_status():
+    for workspace in bpy.data.workspaces:
+        workspace.status_text_set(None)
 
 
 def redraw():
@@ -73,6 +100,7 @@ class JobOperator:
         State.running, State.no_return = True, False
         State.title, State.text, State.share = self.title, "Starting", 0.0
         self._timer = context.window_manager.event_timer_add(TICK, window=context.window)
+        State.work, State.timer = self._work, self._timer
         context.window_manager.modal_handler_add(self)
         redraw()
         return {"RUNNING_MODAL"}
@@ -104,6 +132,7 @@ class JobOperator:
         return {"PASS_THROUGH"}
 
     def _end(self, context, message=""):
+        State.work = State.timer = None
         self._work.close()                      # runs the generator's finally blocks: child process, current frame
         context.window_manager.event_timer_remove(self._timer)
         context.workspace.status_text_set(None)
@@ -115,7 +144,9 @@ class JobOperator:
 
     def cancel(self, context):
         """Blender ends the operator itself, for instance because another file is opened"""
+        State.work = State.timer = None
         self._work.close()
+        clear_status()
         State.running = False
 
 
