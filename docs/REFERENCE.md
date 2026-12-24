@@ -10,7 +10,7 @@ select a part of another model.
 | Section | What for |
 |---|---|
 | [Start Guide](#start-guide) | eight steps through the add-on |
-| [A model](#a-model) | import one or open the practice model, while no model is selected |
+| [A model](#a-model) | import one or open the practice model, while the panel shows none |
 | [Updates](#updates) | a new version, only when there is something to say |
 | [Model](#model) | read the model, change connections by hand |
 | [Groups](#groups) | collections that hold, break or stand fixed |
@@ -30,7 +30,7 @@ on. The cross at the top closes the guide; your work stays as it is.
 
 ## A model
 
-Shown while no model is selected.
+Shown while the panel shows no model. It keeps showing the only prepared model of a scene, so start a new scene for the next one.
 
 ### Import from Mecabricks
 <a id="op_import_mecabricks"></a>

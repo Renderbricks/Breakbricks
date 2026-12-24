@@ -63,3 +63,35 @@ def test_a_visor_hangs_on_the_helmet_and_the_helmet_on_the_head():
 def test_a_part_far_away_is_fastened_all_the_same():
     far = solid(((200, 0, 0), (210, 5, 10)))
     assert len(fastened(standing(FLOOR, HEAD, far), joined(3, (0, 1)))) == 1
+
+
+def test_a_bar_across_a_beam_hangs_on_the_beam():
+    """It touches the beam with its middle, where it has no vertices; the post stands 1.5 mm from its end"""
+    beam, bar = solid(((-4, 0, -40), (4, 8, 40))), solid(((-40, 8.05, -1.5), (40, 11, 1.5)))
+    post = solid(((41.5, 0, -4), (49, 30, 4)))
+    base = solid(((-60, -3, -60), (60, 0, 60)))
+    assert fastened(standing(base, beam, post, bar), joined(4, (0, 1), (0, 2))) == [[1, 3]]
+
+
+def test_two_models_side_by_side_are_not_measured_part_by_part(monkeypatch):
+    """5 mm apart, 400 parts each: the first pair that is as near as its boxes settles it"""
+    from bbcore import shapes
+    walls = [[solid(((x, y, z), (x + 8, y + 9.6, z + 8))) for y in np.arange(20) * 9.6 for z in np.arange(20) * 8.0]
+             for x in (0, 13)]
+    measured, real = [], shapes.gap
+    monkeypatch.setattr(shapes, "gap", lambda *args: measured.append(1) or real(*args))
+    chain = [(k, k + 1) for k in range(799) if k != 399]
+    (one, other), = fastened(standing(*walls[0], *walls[1]), joined(800, *chain))
+    assert one < 400 <= other and len(measured) < 10
+
+
+def test_the_gap_of_two_detailed_parts_is_found_quickly():
+    """The nearest point of a mesh with many faces, against the slow way"""
+    from bbcore import shapes
+    way = np.random.default_rng(1).normal(size=(3000, 3))
+    ball = way / np.linalg.norm(way, axis=1)[:, None] * 10
+    faces = ball[np.random.default_rng(2).integers(0, 3000, (4000, 3))]
+    other = ball + (27, 3, 1)
+    slow = shapes.surface_distance(other[::1], faces, 30).min()
+    assert shapes.nearest(other, faces, 30) == slow
+    assert shapes.nearest(other, faces, slow / 2) == np.inf

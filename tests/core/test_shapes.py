@@ -64,8 +64,10 @@ def test_distance_to_a_surface_is_that_of_every_triangle_alone():
 
 def test_touch_tells_a_bar_beside_another_from_one_inside_a_box():
     bar, beside, apart, around = box((1, 1, 10)), box((1, 1, 10), (1.1, 0, 0)), box((1, 1, 10), (3, 0, 0)), box((30, 30, 30), -10)
-    score, gap = shapes.touch([(v, v[SIDES]) for v in (bar, beside, apart, around)], [[0, 1], [0, 2], [0, 3]], 0.2, 5)
-    assert score.tolist() == [1.0, 0.0, 0.0] and np.allclose(gap[:2], [0.1, 2.0]) and np.isinf(gap[2])
+    parts = [(v, v[SIDES], shapes.along_edges(v, v[SIDES])) for v in (bar, beside, apart, around)]
+    score = [shapes.score(parts[0], other, 0.2) for other in parts[1:]]
+    gap = [shapes.gap(parts[0], other, 5) for other in parts[1:]]
+    assert score == [1.0, 0.0, 0.0] and np.allclose(gap[:2], [0.1, 2.0]) and np.isinf(gap[2])
 
 
 @pytest.mark.engine
@@ -100,3 +102,12 @@ def test_the_vertices_of_studs_are_those_every_stud_alone_finds():
         want |= (radius < shapes.STUD_RADIUS) & (height > 0.05) & (height < shapes.STUD_HEIGHT)
     assert want.any() and (shapes.stud_vertices(vertices, studs) == want).all()
     assert not shapes.stud_vertices(vertices, []).any()
+
+
+def test_points_along_edges_lie_on_every_long_edge_once():
+    v = box((10, 1, 1))
+    found = shapes.along_edges(v, v[SIDES], 2)
+    assert len(np.unique(found.round(6), axis=0)) == len(found)
+    assert {2.0, 4.0, 6.0, 8.0} <= {round(x, 6) for x, y, z in found.tolist() if (y, z) == (0, 0)}
+    small = box((1, 1, 1))
+    assert len(shapes.along_edges(small, small[SIDES], 2)) == 8

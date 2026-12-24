@@ -3,6 +3,7 @@ collision shapes and the fastening of parts without a known connection.
 
 What collides is a set of convex pieces per part, its studs, and what is known of the model while it is whole: which
 studs are covered by a neighbour and which parts reach into each other (nesting.py)."""
+import heapq
 from dataclasses import dataclass
 
 import numpy as np
@@ -229,39 +230,70 @@ def fasten_loose(model, net):
         return net
     low, high = model.boxes()
     meshes = {}
-    for reach in (TOUCH_MM, 2.0, 20.0, 1e6):
+
+    def mesh(i):
+        if i not in meshes:
+            vertices, faces = model.faces[model.geometry[i]]
+            placed = vertices @ model.matrix[i, :3, :3].T + model.matrix[i, :3, 3]
+            meshes[i] = placed, placed[faces], S.along_edges(placed, placed[faces])
+        return meshes[i]
+
+    def look(reach):
+        """The pairs whose boxes are at most that far apart and that are in different groups"""
         pairs, volume, centre = N.touching(low, high, 2 * reach)
         apart = group[pairs[:, 0]] != group[pairs[:, 1]]
-        pairs, volume, centre = pairs[apart], volume[apart], centre[apart]
-        if reach > 1 and len(pairs) > 200000:
-            break
-        if reach < 1e6:
-            for i in np.unique(pairs).tolist():
-                if i not in meshes:
-                    meshes[i] = _mesh(model, i)
-            score, gap = S.touch(meshes, pairs, TOUCH_MM, reach)
-            near = gap <= reach             # what is farther waits: a wider look may find something closer
-            pairs, volume, centre, score, gap = pairs[near], volume[near], centre[near], score[near], gap[near]
-        else:                               # so far apart the boxes tell enough
-            score = np.zeros(len(pairs))
-            gap = np.linalg.norm(np.maximum(0, np.maximum(low[pairs[:, 0]] - high[pairs[:, 1]],
-                                                          low[pairs[:, 1]] - high[pairs[:, 0]])), axis=1)
-        order = np.lexsort((-volume, gap, -score))          # what touches first, the most of it first; then the nearest
-        rank = np.empty(len(order))
-        rank[order] = -np.arange(len(order))
-        rows = N.fasten(net.n_parts, net.pairs, pairs, rank)
-        net = N.with_fastened(net, pairs[rows], centre[rows])
+        return pairs[apart], volume[apart], centre[apart]
+
+    pairs, volume, centre = look(TOUCH_MM)              # what touches most comes first
+    score = np.array([S.score(mesh(i), mesh(j), TOUCH_MM) for i, j in pairs.tolist()])
+    order = np.lexsort((-volume, -score))
+    order = order[score[order] > 0]
+    pairs, centre = pairs[order], centre[order]
+    rows = N.fasten(net.n_parts, net.pairs, pairs, -np.arange(len(pairs)))
+    net = N.with_fastened(net, pairs[rows], centre[rows])
+    for reach in (TOUCH_MM, 2.0, 20.0, 1e6):            # then what is nearest
         group = N.components(net.n_parts, net.pairs)
         if group.max() == 0:
             break
+        pairs, volume, centre = look(reach)
+        if reach > 1 and len(pairs) > 200000:
+            break
+        boxes = np.linalg.norm(np.maximum(0, np.maximum(low[pairs[:, 0]] - high[pairs[:, 1]],
+                                                        low[pairs[:, 1]] - high[pairs[:, 0]])), axis=1)
+        rows = _nearest(group, pairs, boxes, volume, reach,         # so far apart the boxes tell enough
+                        None if reach == 1e6 else lambda i, j, limit=reach: S.gap(mesh(i), mesh(j), limit))
+        net = N.with_fastened(net, pairs[rows], centre[rows])
     return net
 
 
-def _mesh(model, i):
-    """(vertices, corners of the triangles) of a part as one sees it, in model space"""
-    vertices, faces = model.faces[model.geometry[i]]
-    placed = vertices @ model.matrix[i, :3, :3].T + model.matrix[i, :3, 3]
-    return placed, placed[faces]
+def _nearest(group, pairs, boxes, volume, reach, measure):
+    """Rows of pairs that join the groups, the smallest gap first. A gap is measured only when no pair that is still open can
+    be nearer: two parts are never closer than their boxes. measure: None where the boxes are enough"""
+    parent = list(range(group.max() + 1))
+
+    def root(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    ends = group[pairs].tolist()
+    queue = [(round(d, 3), measure is not None, -v, k) for k, (d, v) in enumerate(zip(boxes.tolist(), volume.tolist(), strict=True))]
+    heapq.heapify(queue)
+    taken, left = [], len(set(group.tolist())) - 1
+    while queue and left:
+        gap, guessed, size, k = heapq.heappop(queue)
+        a, b = root(ends[k][0]), root(ends[k][1])
+        if a == b:
+            continue
+        if guessed:
+            gap = measure(*pairs[k].tolist())
+            if gap <= reach:
+                heapq.heappush(queue, (round(gap, 3), False, size, k))
+            continue
+        parent[max(a, b)] = min(a, b)
+        taken.append(k)
+        left -= 1
+    return np.array(sorted(taken), np.int64)
 
 
 def save_shapes(shapes, path):

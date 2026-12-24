@@ -26,5 +26,6 @@ What Breakbricks cannot do yet, or does in a way you should know. Version 0.3.9 
 - **Two Blender windows with the same file** get in each other's way. Work in one.
 - **LDraw models** were tested with Renderdraw and ImportLDraw. Others work if every part is an object named after its part file
   (`3001.dat`) and all parts lie below one Empty.
-- **Import from Mecabricks** is only in the panel while no model is selected. A second model comes in with *File → Import*.
+- **Import from Mecabricks** and *Open Practice Model* are only there while the panel shows no
+  model. It keeps showing the only prepared model of a scene: bring in a second one with *File → Import*, or start a new scene.
 - **Tested on Windows.** On Linux and macOS only the physics engine has been tested, not the whole add-on. Reports are welcome.
