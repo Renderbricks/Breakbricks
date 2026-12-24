@@ -47,11 +47,18 @@ def _draw_prepare(layout, context, empty):
         panel.draw_prepare(layout, empty, empty.breakbricks)
         return
     panel.draw_no_model(layout, context)
-    links(layout, ("Practice Models", "URL", RELEASES), ("Documentation", "HELP", DOCS))
+    links(layout, ("Pet Shop Model", "URL", RELEASES), ("Documentation", "HELP", DOCS))
 
 
 def _draw_ball(layout, context, empty):
-    panel.draw_control(layout, context, empty.breakbricks)
+    found = panel.draw_control(layout, context, empty.breakbricks)
+    if found:
+        column, ball = found
+        column.prop(ball, "location")
+    column = layout.column(align=True)
+    column.prop(context.scene.render, "fps", text="Frame Rate")
+    column.prop(context.scene, "frame_start", text="Start")
+    column.prop(context.scene, "frame_end", text="End")
 
 
 def _draw_preview(layout, context, empty):
@@ -168,42 +175,46 @@ STEPS = (
     Step("Prepare the model", _draw_prepare, _prepared, (
         "Breakbricks first finds out which part hangs on which, from the real connection points of the parts: studs, "
         "pins, axles and clips.",
-        "Save the .blend file, select a part of the model and press Prepare. A Mecabricks model asks for its .zmbx under "
-        "File first; an LDraw model needs no file.",
+        "Save the .blend file, click any part of the model and press Prepare. For a Mecabricks model, File names its .zmbx; "
+        "after an import from this panel it is filled in. An LDraw model needs no file.",
         "Prepare runs once per model and can take a while for a large one. What it finds is kept in a folder "
         "breakbricks beside the .blend file."),
-        "Select the camera, or nothing at all. The panel stays on this model as long as it is the only prepared one in "
-        "the scene.",
-        ("No model at hand? Practice Models opens the download page: a small and a medium model as .blend files that "
-         "need no importer.",
-         "Open one and click any of its parts. Your own model works as well: import it from Mecabricks or LDraw with one "
-         "object per part, then click a part.",
-         "Documentation leads to the quick start, a tutorial with three models and the reference of every button and "
-         "setting.")),
+        "Read the lines that appear below the button: how many parts and connections were found. A few parts without a known "
+        "connection are normal, they hang on whatever they touch.",
+        ("Import from Mecabricks starts the Mecabricks add-on and then offers to save the .blend file. Import an LDraw model "
+         "under File, Import, with one object per part. Then click any part of it.",
+         "No model at hand? Open Practice Model saves a small spaceship where you like and opens it. Click any part of the "
+         "ship to go on.",
+         "Pet Shop Model leads to a larger one for download. Documentation has the quick start, a tutorial with three models "
+         "and every button and setting.")),
     Step("Animate a ball", _draw_ball, _animated, (
         "Add Control Object puts a ball at the 3D cursor. Whatever the ball touches on its way comes off the model.",
-        "Animate it like any object: at the first frame put it beside the model and press I in the 3D view, at a later "
-        "frame put it behind the model and press I again.",
-        "Size is its reach. Shape can be Sphere or Cube; other shapes do nothing. Both show while the ball is selected."),
+        "Animate it like any object: go to frame 10, put it beside the model with Location and press I over the 3D view. Go to "
+        "frame 50, put it on the other side and press I again.",
+        "Size is its reach. Shape can be Sphere or Cube, other shapes do nothing. Frame Rate, Start and End are those of the "
+        "scene; fewer frames between the two keys make a faster ball."),
         "Play the timeline. The ball should pass right through the model. Nothing breaks yet: that comes in step 4."),
     Step("Preview the breaks", _draw_preview, _previewed, (
         "Preview Breaks works out which connections open in which frame, without simulating.",
         "The lines below it say how many parts come off in how many pieces and how many are held. A warning counts parts "
         "that would fall from the first frame on.",
-        "Select Released selects the parts that are free at the current frame."),
-        "Go to a frame in the middle of the flight and press Select Released, then do it again at the last frame: more "
-        "parts are free."),
+        "Select Released selects the parts that are already free at the current frame. Once the ball is through, that is all "
+        "of them, whichever frame you choose."),
+        "Go to the frame where the ball has just entered the model and press Select Released: only a few parts light up. Go on "
+        "five frames and press it again: now there are more."),
     Step("Simulate", _draw_simulate, _simulated, (
         "Simulate lets the released parts fall and writes the result as keyframes onto your parts. Esc cancels and "
         "leaves your parts as they were.",
-        "It covers the frame range of the scene. A short range is a quick test, a long one gives the debris time to come "
-        "to rest.",
+        "It runs from the first to the last frame of the scene. The debris needs time after the hit: with the ball gone at "
+        "frame 50, let the scene end at 100 or later.",
         "Play the timeline when it is done. From here on the file plays and renders without the add-on."),
-        "Is the debris still moving at the last frame? Set the end of the scene later and press Simulate again."),
+        "Look at the last frame. If parts are still in the air or rolling there, the scene ends too early: give End in step 2 "
+        "50 frames more and press Simulate again."),
     Step("Change the break", _draw_change, _tuned(CHANGES, "Simulate once first (step 4)"), (
         "Fragment size is how many parts stay together where the ball hits, on average. Another Seed breaks the model "
         "differently. Preview Breaks shows the new number of pieces without simulating.",
-        "Breaks on impact is how easily falling chunks break again when they land or are hit: 0 % never.",
+        "Breaks on impact is how easily chunks break again when they land or are hit. At 0 % they stay whole in the fall; the "
+        "ball still breaks the model as before.",
         "Scale feel 1 falls like the toy on a table. Higher values fall slower, like something that many times as big. "
         "Press Simulate to see either."),
         "Set Fragment size to 1 and simulate: every part that is hit comes off alone. Then take 12 and Breaks on impact "
@@ -219,11 +230,11 @@ STEPS = (
     Step("Calm the result", _draw_calm, _tuned(panel.REPAIR, "Nothing to calm yet: simulate first (step 4)"), (
         "Trembling and slow sliding are taken out after the simulation. Change a value and press Apply: it starts from "
         "the raw simulation every time and does not simulate again.",
-        "Smooth flicker removes jerking to and fro. Standing still freezes parts that hardly leave their place, Rest says "
-        "how slow counts as lying still, After-slide keeps more or less of the slow sliding before that.",
+        "Rest has the largest effect: how slow counts as lying still. Smooth flicker takes out a jerking of a few millimetres, "
+        "Standing still freezes parts that hardly move, After-slide shortens the last sliding.",
         "Check Last Frame lets the last frame run on for a second and selects the parts that would still fall."),
-        "Set Rest to its highest value and press Apply, then to 0 and Apply again. Watch how early the pile comes to rest "
-        "each time."),
+        "Go close to the debris and play the last 50 frames. Set Rest to its highest value and press Apply, then to 0 and Apply "
+        "again: the pile comes to rest earlier or later."),
     Step("Keep it or start over", _draw_keep, _kept, (
         "The result is ordinary keyframes on your own parts. Edit any of them by hand: Breakbricks notices it and leaves "
         "that part alone from then on.",

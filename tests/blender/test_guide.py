@@ -15,7 +15,8 @@ from breakbricks.bl.simulate_op import select
 FILLS = [(0.5, "\u2009"), (0.25, "\u200a")]
 CONTROLS = {                    # step: (operators, settings)
     1: (["prepare"], ["zmbx_path"]),
-    2: (["control_add"], ["empty_display_type", "empty_display_size"]),
+    2: (["control_add"], ["empty_display_type", "empty_display_size", "location", "fps", "frame_start",
+                         "frame_end"]),
     3: (["preview", "select_released"], []),
     4: (["simulate"], []),
     5: (["preview", "simulate"], ["fragment_size", "fragment_seed", "impact", "scale_feel"]),
@@ -137,7 +138,8 @@ def test_every_step_draws_exactly_its_controls(full):
 
 def test_every_step_names_what_it_draws(full):
     active = bpy.context.active_object
-    owners = {"BreakbricksModel": full.settings, "BreakbricksControl": active.breakbricks_control, "Object": active}
+    owners = {"BreakbricksModel": full.settings, "BreakbricksControl": active.breakbricks_control, "Object": active,
+              "Scene": bpy.context.scene, "RenderSettings": bpy.context.scene.render}
     for number, step in enumerate(guide.STEPS, 1):
         said = " ".join((*step.points, step.attempt, guide.FEEDBACK if number == 8 else ""))
         for entry in body(at(number)):
@@ -154,9 +156,13 @@ def test_every_step_names_what_it_draws(full):
 def test_step_1_works_without_a_model():
     bpy.ops.wm.read_homefile(use_empty=True)
     found = at(1)
-    links = [e for e in found if e[1] == "operator" and e[2] == ["wm.url_open"]]
-    assert [e[4]["url"] for e in links] == [guide.RELEASES, guide.DOCS]
-    assert all(e[3]["text"] in " ".join(guide.STEPS[0].without) for e in links)
+    buttons = [e for e in body(found) if e[1] == "operator"]
+    shop = [url for _, url in guide.panel.start.MECABRICKS_SHOP]
+    assert [e[4].get("url", e[2][0]) for e in buttons] == [
+        "breakbricks.import_mecabricks", *shop, "breakbricks.practice_open", guide.RELEASES, guide.DOCS]
+    said = " ".join(guide.STEPS[0].without)
+    names = [getattr(bpy.types, "BREAKBRICKS_OT_" + e[2][0].split(".")[1]).bl_label for e in (buttons[0], buttons[4])]
+    assert all(name in said for name in (*names, *(e[3]["text"] for e in buttons[5:])))
     assert "No model selected yet" in layout_trace.labels(found) and not following(found)[3]["depress"]
     assert not [text for text in layout_trace.labels(found) if text.startswith("Try:")]
     for number in range(2, 9):
