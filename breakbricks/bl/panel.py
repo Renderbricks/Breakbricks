@@ -71,7 +71,7 @@ def draw_no_model(layout, context):
     for k, line in enumerate(scene.why_not(context)):
         layout.label(text=line, icon="BLANK1" if k else "INFO")
     if sum(ob.type == "EMPTY" and bool(ob.breakbricks.folder) for ob in context.scene.objects) > 1:
-        layout.label(text="For an obstacle: a part first, then the obstacle")
+        layout.label(text="Select a part, then the obstacle")
 
 
 def draw_settings(layout, settings, names):
@@ -97,7 +97,7 @@ def draw_prepare(layout, empty, settings):
         layout.label(text="Save the .blend file first", icon="ERROR")
     ldraw = scene.kind_of(empty) == "ldraw"
     if ldraw:
-        layout.label(text="LDraw model: its parts are read from the scene")
+        layout.label(text="LDraw: parts read from the scene")
     else:
         layout.prop(settings, "zmbx_path")
     layout.operator("breakbricks.prepare")
@@ -106,7 +106,7 @@ def draw_prepare(layout, empty, settings):
     found = json.loads(settings.summary)
     column = layout.column(align=True)
     if found.get("format") != FORMAT:
-        column.label(text="Prepared by an older Breakbricks: press Prepare", icon="ERROR")
+        column.label(text="Older version: press Prepare", icon="ERROR")
     column.label(text=f"{found['parts']} parts, {found['connections']} connections")
     if found["loose"]:
         column.label(text=f"{found['loose']} parts without a known connection")
@@ -167,7 +167,7 @@ def draw_control(layout, context, settings):
         column.prop(active, "empty_display_type", text="Shape")
         column.prop(active, "empty_display_size", text="Size")
     if active.type != "EMPTY" or active.empty_display_type not in ("SPHERE", "CUBE"):
-        column.label(text="Only Empties as Sphere or Cube work", icon="ERROR")
+        column.label(text="Only Sphere and Cube work", icon="ERROR")
     return column, active
 
 

@@ -20,6 +20,7 @@ MECABRICKS_SHOP = (("Mecabricks Lite (free)", "https://www.mecabricks.com/en/sho
 PACKAGE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRACTICE = "Breakbricks_Practice_1_Galaxy_Explorer.blend"
 SOURCE = os.path.join(PACKAGE, "practice", PRACTICE)
+TAB = "Breakbricks"                                 # bl_category of the panel
 
 
 # -- the import -------------------------------------------------------------------------------------------------------
@@ -119,6 +120,7 @@ class BREAKBRICKS_OT_import_mecabricks(bpy.types.Operator):
 # -- the practice model -----------------------------------------------------------------------------------------------
 class Pending:
     path = None                                     # the practice file that is being opened
+    looks = 0                                       # how often to_our_tab still tries
 
 
 def _same(one, other):
@@ -172,7 +174,7 @@ class BREAKBRICKS_OT_practice_open(bpy.types.Operator):
 
 @persistent
 def on_load(*_):
-    """The practice file brings its own windows: the sidebar with our panel is shown in them"""
+    """The practice file brings its own windows: the sidebar is shown in them, on our tab"""
     path, Pending.path = Pending.path, None
     if path is None or not _same(path, bpy.data.filepath or "."):
         return
@@ -180,6 +182,23 @@ def on_load(*_):
         for area in screen.areas:
             if area.type == "VIEW_3D":
                 area.spaces.active.show_region_ui = True
+    Pending.looks = 40
+    if not bpy.app.background:
+        bpy.app.timers.register(to_our_tab, first_interval=0.1)
+
+
+def to_our_tab():
+    """Timer: Blender knows the tabs of a sidebar only after it has drawn it, until then the tab cannot be set"""
+    sidebars = [region for window in bpy.context.window_manager.windows for area in window.screen.areas
+                if area.type == "VIEW_3D" for region in area.regions if region.type == "UI"]
+    Pending.looks -= 1
+    try:
+        for region in sidebars:
+            region.active_panel_category = TAB
+            region.tag_redraw()
+    except (AttributeError, TypeError):             # not drawn yet: read-only; drawn without our tab: no such value
+        return 0.1 if Pending.looks > 0 else None
+    return None
 
 
 def draw(layout, context):
@@ -203,6 +222,8 @@ def register():
 def unregister():
     unwatch()
     Pending.path = None
+    if bpy.app.timers.is_registered(to_our_tab):
+        bpy.app.timers.unregister(to_our_tab)
     bpy.app.handlers.load_post[:] = [one for one in bpy.app.handlers.load_post if one is not on_load]
 
 

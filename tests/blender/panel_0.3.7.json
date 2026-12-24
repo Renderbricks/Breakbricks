@@ -268,14 +268,14 @@
 [1, "set", "enabled", true],
 [1, "box", [], {}],
 [2, "label", [], {"icon": "OUTLINER_OB_EMPTY", "text": "Model: wall.ldr"}],
-[2, "label", [], {"text": "LDraw model: its parts are read from the scene"}],
+[2, "label", [], {"text": "LDraw: parts read from the scene"}],
 [2, "operator", ["breakbricks.prepare"], {}, {}]],
 "ldraw_prepared": [
 [0, "column", [], {}],
 [1, "set", "enabled", true],
 [1, "box", [], {}],
 [2, "label", [], {"icon": "OUTLINER_OB_EMPTY", "text": "Model: wall.ldr"}],
-[2, "label", [], {"text": "LDraw model: its parts are read from the scene"}],
+[2, "label", [], {"text": "LDraw: parts read from the scene"}],
 [2, "operator", ["breakbricks.prepare"], {}, {}],
 [2, "column", [], {"align": true}],
 [3, "label", [], {"text": "11 parts, 9 connections"}],
@@ -346,4 +346,4 @@
 [22, "operator", ["breakbricks.unlock"], {}, {}],
 [21, "operator", ["breakbricks.restore"], {}, {}]],
 "no_model": [
-[0, "label", [], {"icon": "INFO", "text": "Select a part of a Mecabricks or LDraw model"}]]}
+[0, "label", [], {"icon": "INFO", "text": "Select a part of a model"}]]}
