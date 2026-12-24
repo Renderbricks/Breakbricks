@@ -43,6 +43,14 @@ def run(blender, args, package=None):
         subprocess.run([blender, "--background", "--command", "extension", "install-file", "--repo", "user_default",
                         "--enable", os.path.abspath(package)], env=env, check=True, stdout=sys.stdout,
                        stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        # In an empty user folder the install cannot enable it yet ('Repo module "bl_ext.user_default.breakbricks"
+        # not a sub-module!'), so nothing is saved. A second start knows the repository: enable there and save.
+        name = "bl_ext.user_default.breakbricks"
+        enable = (f"import addon_utils, bpy; addon_utils.enable('{name}', default_set=True); "
+                  f"assert '{name}' in bpy.context.preferences.addons; bpy.ops.wm.save_userpref()")
+        subprocess.run([blender, "--background", "--python-exit-code", "1", "--python-expr", enable], env=env,
+                       check=True, stdout=sys.stdout, stderr=subprocess.STDOUT,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         env["BREAKBRICKS_INSTALLED"] = "bl_ext.user_default.breakbricks"
     command = [blender, "--background", *([] if package else ["--factory-startup"]), "--disable-crash-handler",
                "--python-exit-code", "1", "--python", os.path.join(ROOT, "tests", "blender", "run.py"), "--", *args]
