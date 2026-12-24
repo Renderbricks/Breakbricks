@@ -76,8 +76,9 @@ def main(out):
     out, wanted = os.path.abspath(out), version()
     if build(out):
         return 1
-    zips = [os.path.join(out, name) for name in sorted(os.listdir(out))
-            if re.fullmatch(rf"breakbricks-{re.escape(wanted)}-(windows|macos|linux)_\w+\.zip", name)]       # not 0.3.9-alpha for 0.3.9
+    # the whole name: 0.3.9-alpha is not 0.3.9
+    mine = re.compile(rf"breakbricks-{re.escape(wanted)}-(windows|macos|linux)_\w+\.zip")
+    zips = [os.path.join(out, name) for name in sorted(os.listdir(out)) if mine.fullmatch(name)]
     target = os.path.join(out, "index.json")
     if write_index(zips, target, f"{RELEASES}/v{wanted}"):
         return 1

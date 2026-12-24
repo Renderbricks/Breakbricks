@@ -171,9 +171,10 @@ def along_edges(vertices, corners, step=2.0):
 
 
 def score(one, other, reach):
-    """How much two parts really touch, from what one sees: the share of one part's vertices at most reach mm off the surface
-    of the other, both ways added. Parts that merely cross or stand inside each other give 0: a canopy does not touch what
-    sits in the cockpit. A part is (vertices (k, 3), corners of its triangles (t, 3, 3), points along its edges)"""
+    """How much two parts really touch, from what one sees: the share of one part's vertices at most reach mm off the
+    surface of the other, both ways added. Parts that merely cross or stand inside each other give 0: a canopy does not
+    touch what sits in the cockpit. A part is (vertices (k, 3), corners of its triangles (t, 3, 3), points along its
+    edges)"""
     return sum((surface_distance(a[0], b[1], reach) <= reach).mean() for a, b in ((one, other), (other, one)))
 
 
