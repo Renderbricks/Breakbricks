@@ -10,6 +10,7 @@ select a part of another model.
 | Section | What for |
 |---|---|
 | [Start Guide](#start-guide) | eight steps through the add-on |
+| [Updates](#updates) | a new version, only when there is something to say |
 | [Model](#model) | read the model, change connections by hand |
 | [Groups](#groups) | collections that hold, break or stand fixed |
 | [Control Objects](#control-objects) | what breaks the model, where and when |
@@ -25,6 +26,22 @@ select a part of another model.
 Opens eight steps in place of the panel. Each one explains one thing, shows only the controls it speaks of, tells you
 whether the step is done and proposes something to try. **Next** turns blue when the step is done, but you can always go
 on. The cross at the top closes the guide; your work stays as it is.
+
+## Updates
+
+Blender itself looks for a new version when it starts, if Breakbricks was installed from its update repository and
+*Allow Online Access* is on in the Preferences. The panel then begins with the line *… is available* and the button
+**Update**. Breakbricks never goes online by itself. How to install it from the repository: [README](../README.md#install).
+
+### Add Update Repository
+<a id="op_add_update_repo"></a>
+Shown when Breakbricks was installed from a file, which gets no updates. Adds the address of the repository to the Preferences.
+Then uninstall this copy under *Get Extensions* and install Breakbricks again from the list there, once.
+
+### Open Extensions
+<a id="op_open_extensions"></a>
+Shown when the repository is there, but this copy still comes from a file. Opens the Preferences where you uninstall it and
+install the one from the repository.
 
 ## Model
 

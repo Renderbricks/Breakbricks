@@ -27,12 +27,14 @@ EXTRA = {
     "vendor/renderbricks_editor/zmbx.py": (" is no readable .zmbx (",),
     "bl/sample.py": (" is disabled in viewports or not in the view layer and left out", " has no faces and is no obstacle",
                      " changes its size: ", " has the size zero at times and does not push"),
+    "bl/__init__.py": ("Breakbricks is already enabled from another installation",),
     "bl/scene.py": ("These parts belong to no Empty", "This model is made of Geometry Nodes instances",
                     "Select a part of a Mecabricks or LDraw model"),
 }
 EXEMPT = {                      # good news, and grey buttons: these are explained together
     "… parts move", "… connections", "… parts are back in their place", "Everything lies firmly",
-    "… parts, … connections, … fastened by touch"}
+    "… parts, … connections, … fastened by touch",
+    "Update repository added. Now uninstall this copy and install Breakbricks from it"}
 
 
 def read(name):

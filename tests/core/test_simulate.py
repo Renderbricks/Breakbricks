@@ -197,6 +197,15 @@ def test_main_writes_progress_and_result(tmp_path):
     assert (S.load_raw(tmp_path / "raw.npz").poses == simulate(job, plan_of(job))[0]).all()
 
 
+def test_progress_names_the_frames_of_the_scene(tmp_path):
+    job = replace(pile(), frame_start=101)
+    job = replace(job, frame_end=110)
+    S.save_job(tmp_path / "job.npz", job, plan_of(job), EngineSettings())
+    assert S.main([str(tmp_path / name) for name in ("job.npz", "raw.npz", "progress.json")]) == 0
+    said = json.load(open(tmp_path / "progress.json", encoding="utf-8"))
+    assert said["message"] == "Frame 110 of 110" and said["done"] == said["of"] == 10
+
+
 def test_main_cancels_and_reports_errors(tmp_path):
     job = pile()
     files = [str(tmp_path / name) for name in ("job.npz", "raw.npz", "progress.json")]
