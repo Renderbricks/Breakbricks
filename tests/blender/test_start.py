@@ -187,8 +187,8 @@ def test_the_tab_is_set_once_the_sidebar_knows_it(monkeypatch):
 
         @active_panel_category.setter
         def active_panel_category(self, name):
-            if not self.drawn:
-                raise TypeError("enum not found")
+            if not self.drawn:                              # what Blender 5.3 says before the first drawing
+                raise AttributeError('attribute "active_panel_category" from "Region" is read-only')
             self.tab = name
     region = Region()
     view = One(type="VIEW_3D", regions=[One(type="WINDOW"), region])

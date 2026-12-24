@@ -196,7 +196,7 @@ def to_our_tab():
         for region in sidebars:
             region.active_panel_category = TAB
             region.tag_redraw()
-    except TypeError:                               # not among the tabs yet
+    except (AttributeError, TypeError):             # not drawn yet: read-only; drawn without our tab: no such value
         return 0.1 if Pending.looks > 0 else None
     return None
 
