@@ -230,11 +230,11 @@ STEPS = (
     Step("Calm the result", _draw_calm, _tuned(panel.REPAIR, "Nothing to calm yet: simulate first (step 4)"), (
         "Trembling and slow sliding are taken out after the simulation. Change a value and press Apply: it starts from "
         "the raw simulation every time and does not simulate again.",
-        "Rest has the largest effect: how slow counts as lying still. Smooth flicker takes out a jerking of a few millimetres, "
-        "Standing still freezes parts that hardly move, After-slide shortens the last sliding.",
+        "Smooth flicker takes out jerking from one frame to the next. Standing still freezes parts that hardly leave their "
+        "place, Rest says how slow counts as lying still, After-slide is how much of the last slow sliding is kept.",
         "Check Last Frame lets the last frame run on for a second and selects the parts that would still fall."),
-        "Go close to the debris and play the last 50 frames. Set Rest to its highest value and press Apply, then to 0 and Apply "
-        "again: the pile comes to rest earlier or later."),
+        "All this is about millimetres, so go close to the debris. Switch Smooth flicker off, press Apply and play the "
+        "timeline. Then switch it on and press Apply again: the jerking is gone."),
     Step("Keep it or start over", _draw_keep, _kept, (
         "The result is ordinary keyframes on your own parts. Edit any of them by hand: Breakbricks notices it and leaves "
         "that part alone from then on.",

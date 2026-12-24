@@ -2,17 +2,16 @@
 
 Three models, each larger than the last, and each teaches something new. Take them in this order: the second builds on the
 first. Every step says what to do and what you should then see. All numbers were measured with exactly the values given here, in
-version 0.3.8 Alpha. Times are from a fast desktop computer that was busy with other work, so take them as a rough guide.
+version 0.3.9 Alpha. Times are from a fast desktop computer that was busy with other work, so take them as a rough guide.
 
 | | Model | Parts | You learn | From |
 |---|---|---|---|---|
-| 1 | [Space ship](#1-the-space-ship) | 254 | the whole way once: prepare, ball, preview, simulate, fragments, scale | practice file |
-| 2 | [Pet Shop](#2-the-pet-shop) | 2,075 | groups, anchors, obstacles, parts released by hand | practice file |
+| 1 | [Space ship](#1-the-space-ship) | 254 | the whole way once: prepare, ball, preview, simulate, fragments, scale | included, **Open Practice Model** |
+| 2 | [Pet Shop](#2-the-pet-shop) | 2,075 | groups, anchors, obstacles, parts released by hand | [release page](https://github.com/Renderbricks/Breakbricks/releases) |
 | 3 | [Tower](#3-the-dark-tower) | 5,584 | a large model from Mecabricks, slow heavy falls | your own download |
 
-You need Blender 5.3 or newer with [Breakbricks installed](../README.md#install). The two practice files are on the
-[release page](https://github.com/Renderbricks/Breakbricks/releases) beside the add-on. Put each into a folder of its own:
-Breakbricks keeps its data in a folder `breakbricks` beside the file.
+You need Blender 5.3 or newer with [Breakbricks installed](../README.md#install). Give each model a folder of its own:
+Breakbricks keeps its data in a folder `breakbricks` beside the .blend file.
 
 Words such as *part*, *chunk* and *fragment* are in the [glossary](GLOSSARY.md).
 
@@ -23,14 +22,12 @@ LEGO® Space series. Small enough that every try takes only seconds.
 
 ### Prepare
 
-1. Open the file, press **N** in the 3D view and choose the tab **Breakbricks**.
+1. Press **N** in the 3D view and choose the tab **Breakbricks**. Press **Open Practice Model** and choose where the copy goes.
 2. Click any part of the ship. The panel says *Model: Galaxy Explorer 928*.
 3. Press **Prepare**.
 
 You see *254 parts, 428 connections*. Breakbricks now knows every stud that sits in another part. That is what makes the difference
 from a usual explosion: the ship will come apart where real bricks come apart.
-
-<!-- image 1: the ship and the panel after Prepare; markers 1 tab, 2 model line, 3 Prepare, 4 count -->
 
 ### Let a ball fly through
 
@@ -41,8 +38,6 @@ from a usual explosion: the ship will come apart where real bricks come apart.
 8. Play the timeline. The ball passes through the ship.
 
 Nothing breaks yet, and that is right: so far you have only said *where* and *when*.
-
-<!-- image 2: ball in front of the ship, timeline with two keyframes; markers 1 ball, 2 Size, 3 keyframes -->
 
 ### Look before you simulate
 
@@ -59,7 +54,9 @@ this is the place to try things out.
 The parts now carry ordinary keyframes. You could save the file and send it to somebody who does not have Breakbricks: it would play
 and render just the same.
 
-<!-- image 3: four frames side by side, 1, 35, 60, 100 -->
+![The ship at frames 16, 30, 40 and 100: the ball comes from the nose, lifts the canopy and tears off the tail](images/ship.jpg)
+
+*Frames 16, 30, 40 and 100. The orange ball is the control object; it does not appear in your own renderings.*
 
 ### Experiment: how large are the chunks?
 
@@ -99,15 +96,18 @@ break in the same way, so now you direct.
 
 ### First hit
 
-1. Open the file, click a part, press **Prepare**. This took 50 to 80 seconds here. You see *2075 parts, 2781 connections*.
+1. Download the file from the [release page](https://github.com/Renderbricks/Breakbricks/releases), open it, click a part, press
+   **Prepare**. This took 50 to 80 seconds here. You see *2075 parts, 2781 connections*.
 2. **Add Control Object**, **Size** 0.04 m.
 3. Frame 10: X −0.2, Y −0.065, Z 0.16 m, press **I**. Frame 50: X 0.2 m, press **I**.
 4. **Preview Breaks**: *460 parts come off in 57 pieces.* **Simulate**.
 
-The ball goes through the upper floor of the brown house. The storey above tips over and comes to rest upside down on the walls. Nobody
+The ball goes through the upper floor of the brown house. The storey above tips over and comes to rest askew on the walls. Nobody
 told it to: it lost what it stood on.
 
-<!-- image 4: the shop at frames 1, 35, 60, 150 -->
+![The Pet Shop at frames 14, 32, 45 and 150: the ball goes through the upper floor, the storey above it slides off](images/pet_shop.jpg)
+
+*Frames 14, 32, 45 and 150.*
 
 ### The roof stays in one piece
 
@@ -119,8 +119,6 @@ The preview now says *424 parts come off in 59 pieces*. The roof can still be pu
 **Holds** is for whatever should be recognised after the fall: a roof, a head, a sign.
 
 The other parts fall differently, too. One change in a fall changes everything after it, as in real life.
-
-<!-- image 5: Outliner with the Empty, Groups with the row; markers 1 Select Hierarchy, 2 Selection to New Group, 3 Holds -->
 
 ### The neighbour does not move
 
@@ -141,8 +139,6 @@ the pin when only one part of a set may be destroyed.
     **Floor under the model** on again. Simulate.
 
 The debris now hits the box, piles up against it, and chunks break on its edges: 6 connections open on impact instead of 1.
-
-<!-- image 6: the box behind the shop with debris against it; markers 1 collider row, 2 floor switch -->
 
 ### Off at a chosen moment
 
@@ -175,11 +171,12 @@ digitally. You can load it yourself from its page on Mecabricks:
 ### From Mecabricks to Blender
 
 1. On Mecabricks, export the model as `.zmbx`.
-2. Import the file into Blender with the Mecabricks add-on by Nicolas Jarraud. In the import dialog set the scale to **0.001**: the
-   tower then has its real size in metres, and the values below fit. The import took two and a half minutes here. Do not delete or
-   move any parts.
-3. Save the .blend file into a folder of its own.
-4. Click a part of the tower. Because this is a Mecabricks model, the panel shows a field **File**: choose the same `.zmbx`.
+2. In a new, empty scene press **Import from Mecabricks** in the panel. It starts the Mecabricks add-on by Nicolas Jarraud, which has to
+   be installed. In its dialog set the scale to **0.001**: the tower then has its real size in metres, and the values below fit. The import
+   took two and a half minutes here. Do not delete or move any parts.
+3. Blender then asks where to save the .blend file. Give it a folder of its own.
+4. The tower is selected already. Under **File** the panel shows the `.zmbx` you have just imported. If you imported it another way, choose
+   the file there yourself.
 5. Press **Prepare**. For this model it took a little over two minutes. You see *5584 parts, 7932 connections*.
 
 118 parts have no connection that Breakbricks knows. That is normal for a model of this size: they hang on whatever they touch.
@@ -195,8 +192,6 @@ The ball only takes out the middle. But the top of the tower, still one long pie
 and comes to rest leaning against the base. Now read the line under **Result**: *1934 parts move, 33 gave way under pressure.* That is more than the preview announced, because
 the falling top crushes what still stood.
 
-<!-- image 7 (only with the builder's permission): the tower at frames 1, 35, 60, 150 -->
-
 ### Make it huge
 
 The tower falls like a toy, because it is one: from 86 cm up, a brick needs less than half a second to the floor.
@@ -207,8 +202,6 @@ The tower falls like a toy, because it is one: from 86 cm up, a brick needs less
 
 Now a building comes down. The top tilts slowly, breaks apart on the way and tears more of the base with it: *3739 parts move, 138 gave way
 under pressure*, nearly twice as many as before. The model is the same, and so is the hit. Only the sense of size has changed.
-
-<!-- image 8 (only with the builder's permission): Scale feel 1 above, 40 below, side by side -->
 
 ### Working with large models
 

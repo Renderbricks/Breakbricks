@@ -4,7 +4,7 @@ Breaks LEGO® models in Blender where they are really connected: studs, pins, ax
 of the whole model bursting into loose parts. You decide where and when, and you keep what comes out as ordinary
 keyframes.
 
-**State:** 0.3.8 Alpha, a first test version for invited testers. For models from **Mecabricks** (`.zmbx`) and **LDraw** (`.ldr`, `.mpd`).
+**State:** 0.3.9 Alpha, a test version. For models from **Mecabricks** (`.zmbx`) and **LDraw** (`.ldr`, `.mpd`).
 Suggested by Crow on the Renderbricks Discord (12 December 2026).
 
 ## What it does
@@ -26,7 +26,7 @@ Suggested by Crow on the Renderbricks Discord (12 December 2026).
 
 | | |
 |---|---|
-| [Quick start](docs/QUICKSTART.md) | your first broken model in nine steps, with a ready-made practice file |
+| [Quick start](docs/QUICKSTART.md) | your first broken model in nine steps, with the practice model it brings along |
 | [Tutorial](docs/TUTORIAL.md) | three models, from a small space ship to a tower of more than 5,000 parts |
 | [Reference](docs/REFERENCE.md) | every button and setting |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | what went wrong, and every message explained |
@@ -37,17 +37,36 @@ In Blender, **Start Guide** at the top of the panel leads through the add-on in 
 
 ## Install
 
-Blender 5.3 or newer on Windows (x64), Linux (x64) or macOS (Apple silicon). Download the zip for your system from the
-[releases](https://github.com/Renderbricks/Breakbricks/releases) and install it with *Preferences → Get Extensions → Install
-from Disk*. To build it from the source: `python tools/build.py`.
+Blender 5.3 or newer on Windows (x64), Linux (x64) or macOS (Apple silicon).
+
+**With updates (recommended).** Blender then tells you when a new version is there.
+
+1. *Edit → Preferences → Get Extensions*. If Blender asks, allow online access.
+2. Open **Repositories** at the top right, press **+** and choose *Add Remote Repository*.
+3. Paste this address, switch on *Check for Updates on Startup* and press *Create*:
+
+   ```
+   https://github.com/Renderbricks/Breakbricks/releases/latest/download/index.json
+   ```
+4. Search the list for *Breakbricks* and press *Install*.
+
+**From a file, without updates.** Download the zip for your system from the
+[releases](https://github.com/Renderbricks/Breakbricks/releases) and install it with *Preferences → Get Extensions → ⌄ → Install
+from Disk*.
+
+**Coming from 0.3.8?** That version came from a file. Uninstall it first under *Get Extensions*, then install as above. Two copies
+side by side do not work: the second one says so and stays off. Your scenes keep everything, but press **Prepare** once more:
+0.3.9 finds out better what loose parts such as visors and hair hang on.
 
 You need a model whose parts are separate objects: from Mecabricks (with its Blender add-on by Nicolas Jarraud) or from LDraw
-(with Renderdraw or ImportLDraw by Toby Nelson). The practice models need no importer.
+(with Renderdraw or ImportLDraw by Toby Nelson). The practice models need no importer; a small one is included, a larger one is on
+the release page.
 
 ## Development
 
 `ARCHITECTURE.md` explains the parts. Tests: `python tools/run_tests.py` (seconds), `python tools/run_tests.py all`,
-`python tools/run_blender_tests.py` (headless, in every Blender found).
+`python tools/run_blender_tests.py` (headless, in every Blender found), `python tools/run_update_test.py` (an update from one
+version to the next). `python tools/build.py` makes the zips and the index of the update repository.
 
 ## Licence and credits
 

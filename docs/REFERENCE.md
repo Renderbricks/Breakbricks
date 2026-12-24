@@ -279,8 +279,8 @@ A fall from the model's own length gave, over seven models from 209 to 2,710 par
 
 ### Simulate
 <a id="op_simulate"></a>
-Lets the released parts fall over the frame range of the scene and writes the result as keyframes onto your parts. **Esc**
-cancels and leaves your parts as they were; only while the finished result is being written it is too late for that. A new simulation replaces the keyframes of the last one, except on
+Lets the released parts fall over the frame range of the scene and writes the result as keyframes onto your parts. The bar shows the frame being
+calculated. **Esc** cancels and leaves your parts as they were; only while the finished result is being written it is too late for that. A new simulation replaces the keyframes of the last one, except on
 [locked](#op_lock) parts.
 
 ## Repair

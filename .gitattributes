@@ -3,6 +3,7 @@
 *.gz binary
 *.blend binary
 *.png binary
+*.jpg binary
 *.csv -text
 breakbricks/vendor/renderbricks_editor/*.py -text
 breakbricks/data/*.txt -text

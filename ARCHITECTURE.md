@@ -58,6 +58,10 @@ control is never described in two places and a new one appears in both. The step
 therefore only from settings and lists, never by walking the parts. `bl/typeset.py` sets the texts justified; the break points
 of long words are in `bl/hyphens.py`, written by `tools/hyphenate_guide.py` (run it after changing a text).
 
+Two modules touch what is not ours. `bl/start.py` wraps the `execute` of the Mecabricks add-on for one import, to enter its file at the new
+model, and opens the practice model as a copy. `bl/updates.py` reads what Blender knows of our extension repository and calls Blender's own
+install; an update switches the add-on off, so `unregister` ends a running job first (`job.stop`).
+
 `docs/REFERENCE.md` has an anchor for every control and `docs/TROUBLESHOOTING.md` a heading for every message;
 `tests/blender/test_docs.py` fails when one is missing.
 
