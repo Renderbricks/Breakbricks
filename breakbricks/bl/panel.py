@@ -8,7 +8,7 @@ import bpy
 
 from .. import VERSION
 from ..bbcore.constants import FORMAT
-from . import bake, scene, updates
+from . import bake, scene, start, updates
 from .job import State
 
 FRAGMENTS = ("fragment_size", "fragment_seed")
@@ -67,6 +67,7 @@ class BREAKBRICKS_PT_main(bpy.types.Panel):
 
 
 def draw_no_model(layout, context):
+    start.draw(layout, context)
     for k, line in enumerate(scene.why_not(context)):
         layout.label(text=line, icon="BLANK1" if k else "INFO")
     if sum(ob.type == "EMPTY" and bool(ob.breakbricks.folder) for ob in context.scene.objects) > 1:

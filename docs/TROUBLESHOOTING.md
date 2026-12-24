@@ -52,6 +52,15 @@ Add it by hand: *Preferences → Get Extensions → Repositories → + → Add R
 
 ## Choosing the model
 
+### "The practice model cannot be saved into the add-on's folder: choose another place"
+Blender replaces that folder with every update, and your work with it. Choose a folder of your own.
+
+### "This file is open in Blender: choose another name"
+The copy would overwrite the file you are working in. Give it another name.
+
+### "The practice model could not be copied: …"
+The rest of the line is what the system says. Usually the folder does not exist or you may not write there: choose another one.
+
 ### "Select a part of a Mecabricks or LDraw model"
 Click any part of the model in the 3D view. If the message stays, the object is not a part Breakbricks knows: a model from another
 importer needs one object per part, named after its LDraw part file, such as `3001.dat`.

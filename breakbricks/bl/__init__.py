@@ -2,10 +2,10 @@
 what the user presses, from top to bottom."""
 import bpy
 
-from . import guide, job, panel, prepare_op, props, simulate_op, tools_ops, updates
+from . import guide, job, panel, prepare_op, props, simulate_op, start, tools_ops, updates
 
 CLASSES = (*prepare_op.CLASSES, *simulate_op.CLASSES, *tools_ops.CLASSES, *guide.CLASSES,
-           *updates.CLASSES, *panel.CLASSES)
+           *updates.CLASSES, *start.CLASSES, *panel.CLASSES)
 
 
 def register():
@@ -16,11 +16,13 @@ def register():
     props.register()
     for cls in CLASSES:
         bpy.utils.register_class(cls)
+    start.register()
 
 
 def unregister():
     job.stop()                                      # Blender drops a running job without telling it
     guide.State.active = False
+    start.unregister()
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
     props.unregister()

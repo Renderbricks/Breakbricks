@@ -1,6 +1,8 @@
 * text=auto eol=lf
 *.whl binary
 *.gz binary
+*.blend binary
+*.png binary
 *.csv -text
 breakbricks/vendor/renderbricks_editor/*.py -text
 breakbricks/data/*.txt -text

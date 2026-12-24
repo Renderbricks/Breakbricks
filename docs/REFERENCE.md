@@ -10,6 +10,7 @@ select a part of another model.
 | Section | What for |
 |---|---|
 | [Start Guide](#start-guide) | eight steps through the add-on |
+| [A model](#a-model) | import one or open the practice model, while no model is selected |
 | [Updates](#updates) | a new version, only when there is something to say |
 | [Model](#model) | read the model, change connections by hand |
 | [Groups](#groups) | collections that hold, break or stand fixed |
@@ -26,6 +27,23 @@ select a part of another model.
 Opens eight steps in place of the panel. Each one explains one thing, shows only the controls it speaks of, tells you
 whether the step is done and proposes something to try. **Next** turns blue when the step is done, but you can always go
 on. The cross at the top closes the guide; your work stays as it is.
+
+## A model
+
+Shown while no model is selected.
+
+### Import from Mecabricks
+<a id="op_import_mecabricks"></a>
+Starts the Mecabricks add-on by Nicolas 'Scrubs' Jarraud, Lite (free) or Advanced (paid), to import a `.zmbx` file. Breakbricks
+has no importer of its own; without the add-on the button is grey and three links lead to the shop. After the import the
+`.zmbx` file is already entered under [File](#zmbx_path), and if the scene has never been saved, Blender's save dialog opens
+with the model's name. LDraw models are imported with their own add-on under *File → Import*.
+
+### Open Practice Model
+<a id="op_practice_open"></a>
+Saves a copy of a small spaceship where you like, and opens it. It needs no importer and no download. If your present scene
+has unsaved changes, Blender asks first (unless you switched off *Save Prompt* in the Preferences). A larger practice model is on
+the [download page](https://github.com/Renderbricks/Breakbricks/releases).
 
 ## Updates
 
