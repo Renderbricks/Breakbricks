@@ -112,7 +112,7 @@ def _solid(model, found, report):
     from . import engine_rapier as engine
     report.check()
     report.stage("Fastening loose parts")
-    whole = M.fasten_loose(model, found, engine)
+    whole = M.fasten_loose(model, found)
     report.check()
     report.stage("Building collision shapes")
 

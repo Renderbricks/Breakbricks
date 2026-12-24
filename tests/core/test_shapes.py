@@ -42,16 +42,30 @@ def test_strip_studs_keeps_a_part_that_would_vanish():
     assert len(shapes.strip_studs(stud_only, [((0, 0, 0), (0, 1, 0))])) == len(stud_only)
 
 
-def walls(low, high):
-    """Planes of an axis-aligned box"""
-    eye = np.eye(3)
-    return np.concatenate([np.c_[eye, -np.asarray(high, float)], np.c_[-eye, np.asarray(low, float)]])
+SIDES = np.array([[0, 1, 3], [0, 3, 2], [4, 7, 5], [4, 6, 7], [0, 5, 1], [0, 4, 5], [2, 3, 7], [2, 7, 6], [0, 2, 6],
+                  [0, 6, 4], [1, 5, 7], [1, 7, 3]])
 
 
-def test_touch_score_tells_a_bar_in_a_clip_from_two_bars_side_by_side():
-    bar, ring, other = box((1, 1, 10)), box((0.5, 0.5, 3), (0.2, 0.2, 2)), box((1, 1, 10), (2, 0, 0))
-    planes = [walls(p.min(0), p.max(0)) for p in (bar, ring, other)]
-    assert shapes.touch_score([bar, ring, other], planes, [[0, 1], [0, 2]], 0.1).tolist() == [1.0, 0.0]
+def test_distance_to_a_surface_above_a_face_an_edge_a_corner_and_from_inside():
+    points = np.array([[5, 5, 12], [13, 14, 5], [13, 14, 22], [5, 5, 7], [5, 5, 10], [90, 0, 0]], float)
+    off = shapes.surface_distance(points, box((10, 10, 10))[SIDES], 20)
+    assert np.allclose(off[:5], [2, 5, 13, 3, 0]) and np.isinf(off[5])
+
+
+def test_distance_to_a_surface_is_that_of_every_triangle_alone():
+    rng = np.random.default_rng(3)
+    corners, points = rng.uniform(0, 30, (40, 1, 3)) + rng.uniform(-4, 4, (40, 3, 3)), rng.uniform(-5, 35, (300, 3))
+    alone = np.min([shapes.surface_distance(points, one[None], 99) for one in corners], axis=0)
+    assert np.allclose(shapes.surface_distance(points, corners, 99), alone)
+    grid = np.array([[a, b, 60 - a - b] for a in range(61) for b in range(61 - a)]) / 60
+    dense = np.linalg.norm(points[:, None] - (grid @ corners).reshape(-1, 3)[None], axis=2).min(1)
+    assert np.abs(dense - alone).max() < 0.15 and (alone <= dense + 1e-9).all()
+
+
+def test_touch_tells_a_bar_beside_another_from_one_inside_a_box():
+    bar, beside, apart, around = box((1, 1, 10)), box((1, 1, 10), (1.1, 0, 0)), box((1, 1, 10), (3, 0, 0)), box((30, 30, 30), -10)
+    score, gap = shapes.touch([(v, v[SIDES]) for v in (bar, beside, apart, around)], [[0, 1], [0, 2], [0, 3]], 0.2, 5)
+    assert score.tolist() == [1.0, 0.0, 0.0] and np.allclose(gap[:2], [0.1, 2.0]) and np.isinf(gap[2])
 
 
 @pytest.mark.engine

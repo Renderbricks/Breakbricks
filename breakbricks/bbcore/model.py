@@ -221,30 +221,47 @@ def _packed(arrays):
     return np.concatenate(arrays).astype(np.float32), np.r_[0, np.cumsum([len(a) for a in arrays], dtype=np.int64)]
 
 
-def fasten_loose(model, net, engine):
-    """The net with rows for what has no known connection: each loose group to the part it really touches; where
-    nothing touches, to the nearest box - a part must not fall only because its connection is unknown."""
+def fasten_loose(model, net):
+    """The net with rows for what has no known connection: each loose group to the part whose surface it touches; where
+    nothing touches, to the nearest one - a part must not fall only because its connection is unknown."""
     group = N.components(net.n_parts, net.pairs)
     if group.max(initial=0) == 0:
         return net
     low, high = model.boxes()
-    for reach in (0.1, 2.0, 20.0, 1e6):
-        pairs, volume, centre = N.touching(low, high, reach)
+    meshes = {}
+    for reach in (TOUCH_MM, 2.0, 20.0, 1e6):
+        pairs, volume, centre = N.touching(low, high, 2 * reach)
         apart = group[pairs[:, 0]] != group[pairs[:, 1]]
         pairs, volume, centre = pairs[apart], volume[apart], centre[apart]
         if reach > 1 and len(pairs) > 200000:
             break
-        planes, vertices = {}, {}
-        for i in np.unique(pairs).tolist():
-            vertices[i] = model.vertices(i)
-            planes[i] = engine.hull(vertices[i])[1]
-        score = S.touch_score(vertices, planes, pairs, TOUCH_MM)
-        rows = N.fasten(net.n_parts, net.pairs, pairs, score * 1e9 + volume)
+        if reach < 1e6:
+            for i in np.unique(pairs).tolist():
+                if i not in meshes:
+                    meshes[i] = _mesh(model, i)
+            score, gap = S.touch(meshes, pairs, TOUCH_MM, reach)
+            near = gap <= reach             # what is farther waits: a wider look may find something closer
+            pairs, volume, centre, score, gap = pairs[near], volume[near], centre[near], score[near], gap[near]
+        else:                               # so far apart the boxes tell enough
+            score = np.zeros(len(pairs))
+            gap = np.linalg.norm(np.maximum(0, np.maximum(low[pairs[:, 0]] - high[pairs[:, 1]],
+                                                          low[pairs[:, 1]] - high[pairs[:, 0]])), axis=1)
+        order = np.lexsort((-volume, gap, -score))          # what touches first, the most of it first; then the nearest
+        rank = np.empty(len(order))
+        rank[order] = -np.arange(len(order))
+        rows = N.fasten(net.n_parts, net.pairs, pairs, rank)
         net = N.with_fastened(net, pairs[rows], centre[rows])
         group = N.components(net.n_parts, net.pairs)
         if group.max() == 0:
             break
     return net
+
+
+def _mesh(model, i):
+    """(vertices, corners of the triangles) of a part as one sees it, in model space"""
+    vertices, faces = model.faces[model.geometry[i]]
+    placed = vertices @ model.matrix[i, :3, :3].T + model.matrix[i, :3, 3]
+    return placed, placed[faces]
 
 
 def save_shapes(shapes, path):

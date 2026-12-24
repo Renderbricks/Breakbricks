@@ -4,7 +4,7 @@ from dataclasses import dataclass
 NEVER = 2 ** 31 - 1                 # break frame: this connection stays closed
 FROM_START = -(2 ** 31)             # break frame: cut by hand, open in every frame
 KIND = ("stud", "pin/bar", "axle", "clip", "hinge", "other", "fastened")
-FORMAT = 3                          # of model.json, job.npz and raw.npz; another one: made by another version
+FORMAT = 4                          # of model.json, job.npz and raw.npz; another one: made by another version
 RELEASE, HOLD = 0, 1                # behaviours of a collection: breaks by control / holds
 
 

@@ -74,12 +74,53 @@ def clip(points, normal, at, thin=0.15):
     return np.concatenate([keep, cut[_outline(np.stack([cut @ u, cut @ np.cross(normal, u)], 1))]])
 
 
-def touch_score(vertices, planes, pairs, reach):
-    """How much the parts of each pair really touch: the share of one part's vertices inside the other's hull (reach
-    mm more), both ways added. Boxes that merely cross give 0."""
-    score = np.zeros(len(pairs))
+def surface_distance(points, corners, limit, block=64):
+    """(k,) how far each point is from a surface of triangles (t, 3, 3), mm; inf where that is more than limit"""
+    out = np.full(len(points), np.inf)
+    if not len(points) or not len(corners):
+        return out
+    low, high = corners.min(1) - limit, corners.max(1) + limit
+    near = np.flatnonzero(((points >= low.min(0)) & (points <= high.max(0))).all(1))
+    if not len(near):
+        return out
+    near = near[np.argsort(points[near, int(np.argmax(np.ptp(points[near], axis=0)))], kind="stable")]
+    for at in range(0, len(near), block):               # neighbours: few triangles are near all of them
+        some = near[at:at + block]
+        mine = points[some]
+        close = ((low <= mine.max(0)) & (high >= mine.min(0))).all(1)
+        if close.any():
+            found = _to_triangles(mine, corners[close]).min(1)
+            out[some] = np.where(found <= limit, found, np.inf)
+    return out
+
+
+def _to_triangles(points, corners):
+    """(k, t) distance of every point to every triangle"""
+    p, best = points[:, None], None
+    normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    size = np.linalg.norm(normal, axis=1)
+    flat = size > 1e-12
+    normal = normal / np.where(flat, size, 1)[:, None]
+    above = np.broadcast_to(flat, (len(points), len(corners))).copy()       # its foot lies in the triangle
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        edge, way = corners[:, b] - corners[:, a], p - corners[:, a]
+        t = np.clip((way * edge).sum(-1) / np.maximum((edge * edge).sum(-1), 1e-24), 0, 1)
+        off = ((way - t[..., None] * edge) ** 2).sum(-1)
+        best = off if best is None else np.minimum(best, off)
+        above &= (way * np.cross(normal, edge)).sum(-1) >= 0
+    height = ((p - corners[:, 0]) * normal).sum(-1)
+    return np.sqrt(np.where(above, height * height, best))
+
+
+def touch(meshes, pairs, reach, limit):
+    """(score (k,), gap (k,) mm) of pairs of parts, both from what one sees. score, how much they really touch: the share
+    of one part's vertices at most reach mm off the surface of the other, both ways added; parts that merely cross or
+    stand inside each other give 0: a canopy does not touch what sits in the cockpit. gap: how far the nearest vertex is
+    from the other part, inf beyond limit. meshes: per part (vertices (k, 3), corners of its triangles (t, 3, 3))"""
+    score, gap = np.zeros(len(pairs)), np.full(len(pairs), np.inf)
     for k, (i, j) in enumerate(np.asarray(pairs).tolist()):
         for a, b in ((i, j), (j, i)):
-            p = planes[b]
-            score[k] += (vertices[a] @ p[:, :3].T + p[:, 3] <= reach).all(1).mean()
-    return score
+            off = surface_distance(meshes[a][0], meshes[b][1], max(limit, reach))
+            score[k] += (off <= reach).mean()
+            gap[k] = min(gap[k], off.min())
+    return score, gap

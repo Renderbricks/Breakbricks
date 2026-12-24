@@ -33,7 +33,7 @@ All files lie in `//breakbricks/<model>/` beside the .blend. Only settings and h
 files carry `constants.FORMAT`; data of another format is refused with what to press. Raise it when their content changes.
 
 - **Prepare** (`bbcore/prepare.py`): reads the model, finds the connections (`net.py`), makes the shapes (`model.shapes_of`),
-  fastens loose parts to what they touch. It needs neither Blender nor the scene. `bl/scene.py` then matches the
+  fastens loose parts to the part whose visible surface they touch, not to one they stand inside of. It needs neither Blender nor the scene. `bl/scene.py` then matches the
   Blender objects to the file by their matrices.
 - **Prepare of an LDraw model** (`bbcore/ldraw.py`): there is no file, `bl/prepare_op.py` hands the child process what the
   scene knows: part file, matrix and mesh of every part. `scene.ldraw_name` finds the part file (Renderdraw's notes, else
