@@ -244,17 +244,13 @@ def fasten_loose(model, net):
         apart = group[pairs[:, 0]] != group[pairs[:, 1]]
         return pairs[apart], volume[apart], centre[apart]
 
-    def add(rows):
-        """The net with these pairs, in the order of the parts: a run must not depend on the order of the search"""
-        rows = rows[np.lexsort((pairs[rows, 1], pairs[rows, 0]))]
-        return N.with_fastened(net, pairs[rows], centre[rows])
-
     pairs, volume, centre = look(TOUCH_MM)              # what touches most comes first
     score = np.array([S.score(mesh(i), mesh(j), TOUCH_MM) for i, j in pairs.tolist()])
-    order = np.lexsort((-volume, -score))
-    order = order[score[order] > 0]
-    pairs, centre = pairs[order], centre[order]
-    net = add(N.fasten(net.n_parts, net.pairs, pairs, -np.arange(len(pairs))))
+    rank = np.empty(len(pairs), np.int64)
+    rank[np.lexsort((-volume, -score))] = np.arange(len(pairs))
+    pairs, centre, rank = (a[score > 0] for a in (pairs, centre, rank))
+    rows = N.fasten(net.n_parts, net.pairs, pairs, -rank)       # in the order of the search, as before 0.3.9: the net
+    net = N.with_fastened(net, pairs[rows], centre[rows])       # and with it the run depend on the order
     for reach in (TOUCH_MM, 2.0, 20.0, 1e6):            # then what is nearest
         group = N.components(net.n_parts, net.pairs)
         if group.max() == 0:
@@ -264,8 +260,9 @@ def fasten_loose(model, net):
             break
         boxes = np.linalg.norm(np.maximum(0, np.maximum(low[pairs[:, 0]] - high[pairs[:, 1]],
                                                         low[pairs[:, 1]] - high[pairs[:, 0]])), axis=1)
-        net = add(_nearest(group, pairs, boxes, volume, reach,      # so far apart the boxes tell enough
-                           None if reach == 1e6 else lambda i, j, limit=reach: S.gap(mesh(i), mesh(j), limit)))
+        rows = _nearest(group, pairs, boxes, volume, reach,         # so far apart the boxes tell enough
+                        None if reach == 1e6 else lambda i, j, limit=reach: S.gap(mesh(i), mesh(j), limit))
+        net = N.with_fastened(net, pairs[rows], centre[rows])
     return net
 
 

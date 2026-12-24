@@ -97,9 +97,9 @@ def test_the_gap_of_two_detailed_parts_is_found_quickly():
     assert shapes.nearest(other, faces, slow / 2) == np.inf
 
 
-def test_new_connections_stand_in_the_order_of_the_parts():
-    """Whatever touches most is chosen first, but the net does not depend on it: a run would change its course"""
+def test_the_order_of_new_connections_does_not_depend_on_how_much_they_touch():
+    """What touches most is chosen first, but written in the order of the search: another order, another run"""
     base = solid(((0, -3, 0), (100, 0, 40)))
-    overhanging, flush = solid(((90, 0, 10), (110, 5, 20))), solid(((10, 0, 10), (20, 5, 20)))
+    overhanging, flush = solid(((-10, 0, 10), (10, 5, 20))), solid(((80, 0, 10), (90, 5, 20)))
     parts = standing(base, overhanging, flush)
     assert model.fasten_loose(parts, joined(3)).pairs.tolist() == [[0, 1], [0, 2]]
