@@ -8,7 +8,7 @@ import layout_trace
 import pytest
 
 import breakbricks
-from breakbricks.bl import guide, job, scene, start
+from breakbricks.bl import guide, job, panel, scene, start
 
 
 class IMPORT_MECABRICKS_OT_zmbx(bpy.types.Operator):
@@ -169,6 +169,37 @@ def test_the_sidebar_shows_after_opening(tmp_path):
     start.Pending.path = bpy.data.filepath
     start.on_load()
     assert all(view.show_region_ui for view in views())
+
+
+def test_the_tab_is_set_once_the_sidebar_knows_it(monkeypatch):
+    """Without a window no sidebar is drawn: stand-ins for Blender's regions"""
+    from types import SimpleNamespace as One
+
+    class Region:
+        type, drawn, tab = "UI", False, "Tool"
+
+        def tag_redraw(self):
+            pass
+
+        @property
+        def active_panel_category(self):
+            return self.tab
+
+        @active_panel_category.setter
+        def active_panel_category(self, name):
+            if not self.drawn:
+                raise TypeError("enum not found")
+            self.tab = name
+    region = Region()
+    view = One(type="VIEW_3D", regions=[One(type="WINDOW"), region])
+    windows = [One(screen=One(areas=[One(type="OUTLINER"), view]))]
+    monkeypatch.setattr(start, "bpy", One(context=One(window_manager=One(windows=windows))))
+    monkeypatch.setattr(start.Pending, "looks", 3)
+    assert start.to_our_tab() == 0.1                        # look again
+    region.drawn = True
+    assert start.to_our_tab() is None and region.tab == panel.BREAKBRICKS_PT_main.bl_category
+    region.drawn = False
+    assert start.to_our_tab() is None                       # it gives up
 
 
 def test_places_the_practice_model_cannot_go(tmp_path):

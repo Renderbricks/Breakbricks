@@ -129,12 +129,12 @@ def test_the_model_can_be_moved_but_not_scaled(tmp_path, style):
 def test_why_not_names_the_reason(tmp_path):
     ldraw_fixture.build("name", str(tmp_path))
     active(None)
-    general = "Select a part of a Mecabricks or LDraw model"
+    general = "Select a part of a model"
     assert scene.why_not(bpy.context) == [general]
     lone = new("00077_3001.dat", bpy.data.meshes[0])
     active(lone)
     assert scene.active_model(bpy.context) is None
-    assert scene.why_not(bpy.context) == ["These parts belong to no Empty", "Parent them to one Empty: it is the model"]
+    assert scene.why_not(bpy.context) == ["These parts belong to no Empty", "Parent them to one Empty"]
     root = new("jet.ldr")                                       # as ldr_tools_blender leaves a model with instances
     points = new("3001.dat_4_instancer", bpy.data.meshes.new("points"), root)
     points.modifiers.new("GeometryNodes", "NODES")
@@ -142,8 +142,8 @@ def test_why_not_names_the_reason(tmp_path):
     for ob in (root, points, hidden):
         active(ob)
         assert scene.active_model(bpy.context) is None
-        assert scene.why_not(bpy.context) == ["This model is made of Geometry Nodes instances",
-                                              "Import it with one object per part"], ob.name
+        assert scene.why_not(bpy.context) == ["Its parts are Geometry Nodes",
+                                              "Import one object per part"], ob.name
     active(new("Lamp"))
     assert scene.why_not(bpy.context) == [general]
     assert general in (refused(bpy.ops.breakbricks.prepare) or "")

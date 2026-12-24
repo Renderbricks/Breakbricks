@@ -100,11 +100,12 @@ def draw_rows(layout, context):
     elif kind == "NO_REPO":
         column.label(text="This installation gets no updates", icon="INFO")
         if not bpy.app.online_access:
-            column.label(text="Allow Online Access is off in the Preferences", icon="BLANK1")
+            column.label(text="Online access is off", icon="BLANK1")
         column.operator("breakbricks.add_update_repo", icon="URL")
     else:
         column.label(text="This copy gets no updates", icon="INFO")
-        column.label(text="Uninstall it, install from the repository", icon="BLANK1")
+        column.label(text="Uninstall it, then install it", icon="BLANK1")
+        column.label(text="from the repository", icon="BLANK1")
         column.operator("breakbricks.open_extensions", icon="PREFERENCES")
 
 

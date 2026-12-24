@@ -8,7 +8,7 @@ What Breakbricks cannot do yet, or does in a way you should know. Version 0.3.9 
 - **Submodels that are animated**, and models or submodels that are stretched along one axis.
 - **Models made of Geometry Nodes instances.** Every part has to be an object.
 - **Parts that bend or break themselves.** Only connections break.
-- **Mesh objects as control objects.** Only Empties as Sphere or Cube work; parent one to your mesh.
+- **Mesh objects as control objects.** Only Empties shown as Sphere or Cube work; parent one to your mesh.
 
 ## Good to know
 

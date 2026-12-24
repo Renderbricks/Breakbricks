@@ -1,5 +1,5 @@
 """The panel is drawn from pieces the Start Guide uses too. Taken apart, it must look as before: panel_0.3.7.json holds
-every layout call of 0.3.7 in six states."""
+every layout call of 0.3.7 in six states; since 0.3.9 with shorter texts that fit a sidebar of the usual width."""
 import json
 import os
 

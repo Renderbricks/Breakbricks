@@ -120,13 +120,13 @@ def why_not(context):
     """Lines for the user: why active_model finds nothing"""
     ob = context.active_object
     if ob is not None and ldraw_name(ob):
-        return ["These parts belong to no Empty", "Parent them to one Empty: it is the model"]
+        return ["These parts belong to no Empty", "Parent them to one Empty"]
     while ob is not None and ob.parent is not None:
         ob = ob.parent
     if ob is not None and any(modifier.type == "NODES" and not len(one.data.polygons)
                               for one in (ob, *ob.children) if one.type == "MESH" for modifier in one.modifiers):
-        return ["This model is made of Geometry Nodes instances", "Import it with one object per part"]
-    return ["Select a part of a Mecabricks or LDraw model"]
+        return ["Its parts are Geometry Nodes", "Import one object per part"]
+    return ["Select a part of a model"]
 
 
 def find_parts(empty):

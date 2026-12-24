@@ -207,7 +207,7 @@ def test_the_panel_draws_in_every_state(case, monkeypatch):
 def test_an_ldraw_model_asks_for_no_file(tmp_path):
     empty = ldraw_fixture.build("ref", str(tmp_path))
     bpy.context.view_layer.objects.active = empty.children[0]
-    line = "LDraw model: its parts are read from the scene"
+    line = "LDraw: parts read from the scene"
     _, labels, fields = drawn()
     assert line in labels and "zmbx_path" not in fields
     assert bpy.ops.breakbricks.prepare() == {"FINISHED"}
@@ -218,7 +218,7 @@ def test_an_ldraw_model_asks_for_no_file(tmp_path):
         assert text in labels
     bpy.context.view_layer.objects.active = None
     empty.breakbricks.folder = ""
-    assert "Select a part of a Mecabricks or LDraw model" in drawn()[1]
+    assert "Select a part of a model" in drawn()[1]
 
 
 def test_registering_twice_leaves_nothing_behind():

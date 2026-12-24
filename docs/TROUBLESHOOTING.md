@@ -37,7 +37,7 @@ usual reason. Import the model again in standard resolution and without logos on
 ## A button is grey
 
 Hold the mouse over it, Blender says why. *Prepare the model first*: do that. *Save the .blend file first*: Breakbricks keeps its
-data beside the file. *Breakbricks is busy*: wait for the bar, or press Esc. *Select a part of a Mecabricks or LDraw model*: click
+data beside the file. *Breakbricks is busy*: wait for the bar, or press Esc. *Select a part of a model*: click
 a part of the model.
 
 ## Installing and updating
@@ -61,7 +61,7 @@ The copy would overwrite the file you are working in. Give it another name.
 ### "The practice model could not be copied: …"
 The rest of the line is what the system says. Usually the folder does not exist or you may not write there: choose another one.
 
-### "Select a part of a Mecabricks or LDraw model"
+### "Select a part of a model"
 Click any part of the model in the 3D view. If the message stays, the object is not a part Breakbricks knows: a model from another
 importer needs one object per part, named after its LDraw part file, such as `3001.dat`.
 
@@ -69,7 +69,7 @@ importer needs one object per part, named after its LDraw part file, such as `30
 The parts are LDraw parts, but nothing holds them together. Add an Empty, select all parts, the Empty last, and press
 **Ctrl+P** → *Object (Keep Transform)*. The Empty is the model.
 
-### "This model is made of Geometry Nodes instances"
+### "Its parts are Geometry Nodes"
 Its parts are no objects of their own and cannot move alone. Import the model again with one object per part.
 
 ### "Save the .blend file first" / "Save the .blend file first: Breakbricks keeps its data beside it"
@@ -111,7 +111,7 @@ The Empty holds no parts Breakbricks can read. Click a part of the model itself.
 These objects lie below the model's Empty but are no parts of it. They are left out and do not break. Nothing to do, unless one of
 them should.
 
-### "Prepared by an older Breakbricks: press Prepare" / "This model was prepared by an older Breakbricks: press Prepare"
+### "Older version: press Prepare" / "This model was prepared by an older Breakbricks: press Prepare"
 Press **Prepare** once. What you set by hand stays.
 
 ### "Prepare the model first"
@@ -130,7 +130,7 @@ The model is no longer the one that was prepared. If you did not mean to change 
 
 ## Control objects, groups and colliders
 
-### "Only Empties as Sphere or Cube work"
+### "Only Sphere and Cube work"
 Set **Shape** to *Sphere* or *Cube*. A mesh cannot be a control object: add one with **Add Control Object** and parent it to your
 mesh.
 
