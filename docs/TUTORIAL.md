@@ -2,7 +2,7 @@
 
 Three models, each larger than the last, and each teaches something new. Take them in this order: the second builds on the
 first. Every step says what to do and what you should then see. All numbers were measured with exactly the values given here, in
-version 0.3.8. Times are from a fast desktop computer that was busy with other work, so take them as a rough guide.
+version 0.3.8 Alpha. Times are from a fast desktop computer that was busy with other work, so take them as a rough guide.
 
 | | Model | Parts | You learn | From |
 |---|---|---|---|---|

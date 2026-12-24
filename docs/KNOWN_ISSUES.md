@@ -1,6 +1,6 @@
 # Known issues
 
-What Breakbricks cannot do yet, or does in a way you should know. Version 0.3.8.
+What Breakbricks cannot do yet, or does in a way you should know. Version 0.3.8 Alpha.
 
 ## Not possible
 
